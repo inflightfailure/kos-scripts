@@ -186,18 +186,7 @@ FUNCTION tp_main {
   LOCAL tof_step IS 0.1 * t_hohmann.
 
   flog("Scanning " + here:NAME + " -> " + dest:NAME + " (" + mode + ")...").
-  LOCAL results IS LIST().
-  FROM { LOCAL i IS 0. } UNTIL i >= dep_steps STEP { SET i TO i + 1. } DO {
-    PRINT "  " + ROUND(100 * i / dep_steps) + "%   " AT (0, TERMINAL:HEIGHT - 2).
-    FROM { LOCAL j IS 0. } UNTIL j >= tof_steps STEP { SET j TO j + 1. } DO {
-      LOCAL t_dep IS t0 + i * dep_step.
-      LOCAL tof IS t_hohmann * 0.6 + j * tof_step.
-      LOCAL ev IS tp_evaluate(t_dep, tof).
-      IF ev[0] >= 0 {
-        results:ADD(LIST(ev[0], t_dep, tof)).
-      }
-    }
-  }
+  LOCAL results IS lambert_scan(tp_evaluate@, t0, dep_step, dep_steps, t_hohmann * 0.6, tof_step, tof_steps).
   IF results:LENGTH = 0 {
     flog("No transfer found.").
     RETURN.
@@ -240,33 +229,11 @@ FUNCTION tp_main {
     }
   }
 
-  // Refine around the chosen option: try the four neighbours, halve the step
-  // when none of them is better.
-  LOCAL best_dep IS options[choice][1].
-  LOCAL best_tof IS options[choice][2].
-  LOCAL best_ev IS tp_evaluate(best_dep, best_tof).
-  LOCAL d_dep IS dep_step / 2.
-  LOCAL d_tof IS tof_step / 2.
-  FROM { LOCAL n IS 0. } UNTIL n >= 12 STEP { SET n TO n + 1. } DO {
-    LOCAL moved IS FALSE.
-    FOR delta IN LIST(LIST(d_dep, 0), LIST(-d_dep, 0), LIST(0, d_tof), LIST(0, -d_tof)) {
-      LOCAL try_dep IS best_dep + delta[0].
-      LOCAL try_tof IS best_tof + delta[1].
-      IF try_dep > TIME:SECONDS + lead / 2 AND try_tof > 0 {
-        LOCAL ev IS tp_evaluate(try_dep, try_tof).
-        IF ev[0] >= 0 AND ev[0] < best_ev[0] {
-          SET best_dep TO try_dep.
-          SET best_tof TO try_tof.
-          SET best_ev TO ev.
-          SET moved TO TRUE.
-        }
-      }
-    }
-    IF NOT moved {
-      SET d_dep TO d_dep / 2.
-      SET d_tof TO d_tof / 2.
-    }
-  }
+  // Refine around the chosen option.
+  LOCAL refined IS lambert_refine(tp_evaluate@, options[choice][1], options[choice][2], dep_step / 2, tof_step / 2, TIME:SECONDS + lead / 2, 0).
+  LOCAL best_dep IS refined[0].
+  LOCAL best_tof IS refined[1].
+  LOCAL best_ev IS refined[2].
 
   flog("Best: depart in " + tp_days(best_dep - TIME:SECONDS) + ", fly " + tp_days(best_tof) + ", Δv " + ROUND(best_ev[0], 1) + " m/s.").
   LOCAL r_cap IS dest:RADIUS * 1.2.

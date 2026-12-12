@@ -76,7 +76,7 @@ FUNCTION rdv_match_planes {
 // LIST(total dv, departure burn vector) for leaving at t_dep and meeting the
 // target tof later, or LIST(-1) if unsolvable.
 FUNCTION rdv_evaluate {
-  PARAMETER t_dep, tof, h_ref.
+  PARAMETER h_ref, t_dep, tof.
   LOCAL v_ship IS VELOCITYAT(SHIP, t_dep):ORBIT.
   LOCAL sol IS lambert_solve(rdv_rel_pos(SHIP, t_dep), rdv_rel_pos(tgt, t_dep + tof), tof, BODY:MU, h_ref).
   IF sol:LENGTH = 0 {
@@ -103,50 +103,22 @@ FUNCTION rdv_intercept {
   LOCAL tof_step IS t_avg * 0.15.
 
   flog("Scanning for an intercept...").
-  LOCAL best IS LIST(-1).
-  LOCAL best_dep IS 0.
-  LOCAL best_tof IS 0.
-  FROM { LOCAL i IS 0. } UNTIL i >= 30 STEP { SET i TO i + 1. } DO {
-    PRINT "  " + ROUND(100 * i / 30) + "%   " AT (0, TERMINAL:HEIGHT - 2).
-    FROM { LOCAL j IS 0. } UNTIL j >= 8 STEP { SET j TO j + 1. } DO {
-      LOCAL t_dep IS t0 + i * dep_step.
-      LOCAL tof IS t_avg * 0.25 + j * tof_step.
-      LOCAL ev IS rdv_evaluate(t_dep, tof, h_ref).
-      IF ev[0] >= 0 AND (best[0] < 0 OR ev[0] < best[0]) {
-        SET best TO ev.
-        SET best_dep TO t_dep.
-        SET best_tof TO tof.
-      }
-    }
-  }
-  IF best[0] < 0 {
+  LOCAL cost_fn IS rdv_evaluate@:BIND(h_ref).
+  LOCAL results IS lambert_scan(cost_fn, t0, dep_step, 30, t_avg * 0.25, tof_step, 8).
+  IF results:LENGTH = 0 {
     flog("No intercept found.").
     RETURN -1.
   }
-
-  // Refine: try the four neighbours, halve the step when none is better.
-  LOCAL d_dep IS dep_step / 2.
-  LOCAL d_tof IS tof_step / 2.
-  FROM { LOCAL n IS 0. } UNTIL n >= 12 STEP { SET n TO n + 1. } DO {
-    LOCAL moved IS FALSE.
-    FOR delta IN LIST(LIST(d_dep, 0), LIST(-d_dep, 0), LIST(0, d_tof), LIST(0, -d_tof)) {
-      LOCAL try_dep IS best_dep + delta[0].
-      LOCAL try_tof IS best_tof + delta[1].
-      IF try_dep > TIME:SECONDS + 120 AND try_tof > 60 {
-        LOCAL ev IS rdv_evaluate(try_dep, try_tof, h_ref).
-        IF ev[0] >= 0 AND ev[0] < best[0] {
-          SET best TO ev.
-          SET best_dep TO try_dep.
-          SET best_tof TO try_tof.
-          SET moved TO TRUE.
-        }
-      }
-    }
-    IF NOT moved {
-      SET d_dep TO d_dep / 2.
-      SET d_tof TO d_tof / 2.
+  LOCAL start IS results[0].
+  FOR res IN results {
+    IF res[0] < start[0] {
+      SET start TO res.
     }
   }
+  LOCAL refined IS lambert_refine(cost_fn, start[1], start[2], dep_step / 2, tof_step / 2, TIME:SECONDS + 120, 60).
+  LOCAL best_dep IS refined[0].
+  LOCAL best_tof IS refined[1].
+  LOCAL best IS refined[2].
 
   flog("Intercept: burn " + ROUND(best[1]:MAG, 1) + " m/s in " + ROUND(best_dep - TIME:SECONDS) + " s, arrive " + ROUND(best_tof) + " s later (" + ROUND(best[0], 1) + " m/s in total).").
   execute_maneuver_node(orbit_node_from_vector(best_dep, best[1])).

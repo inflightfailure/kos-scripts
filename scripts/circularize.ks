@@ -6,38 +6,37 @@
 
 PARAMETER where IS "ap".
 
+RUNONCEPATH("orbit_lib").
 RUNONCEPATH("execute_maneuver").
 RUNONCEPATH("flightlog").
-flog_start("circularize at " + where).
 
 LOCAL ecc_threshold IS 0.005. // Below this the orbit counts as circular
 
-IF SHIP:ORBIT:ECCENTRICITY >= 1 {
-  flog("Orbit is hyperbolic; run capture first.").
-} ELSE IF BODY:ATM:EXISTS AND SHIP:ORBIT:PERIAPSIS < BODY:ATM:HEIGHT AND where:TOLOWER() = "pe" {
-  flog("Periapsis is inside the atmosphere; circularize at apoapsis instead.").
-} ELSE IF SHIP:ORBIT:ECCENTRICITY < ecc_threshold {
-  flog("Orbit is already circular (e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 4) + ").").
-} ELSE {
-  LOCAL node_time IS 0.
-  LOCAL r IS 0.
-  IF where:TOLOWER() = "pe" {
-    SET node_time TO TIME:SECONDS + ETA:PERIAPSIS.
-    SET r TO SHIP:ORBIT:PERIAPSIS + BODY:RADIUS.
-  } ELSE {
-    SET node_time TO TIME:SECONDS + ETA:APOAPSIS.
-    SET r TO SHIP:ORBIT:APOAPSIS + BODY:RADIUS.
+// === circ_main ===
+FUNCTION circ_main {
+  LOCAL burn_at IS where:TOLOWER().
+  IF burn_at <> "pe" {
+    SET burn_at TO "ap".
+  }
+  IF HASNODE {
+    flog("Remove the existing maneuver nodes first.").
+    RETURN.
+  }
+  IF SHIP:ORBIT:ECCENTRICITY >= 1 {
+    flog("Orbit is hyperbolic; run capture first.").
+    RETURN.
+  }
+  IF BODY:ATM:EXISTS AND SHIP:ORBIT:PERIAPSIS < BODY:ATM:HEIGHT AND burn_at = "pe" {
+    flog("Periapsis is inside the atmosphere; circularize at apoapsis instead.").
+    RETURN.
+  }
+  IF SHIP:ORBIT:ECCENTRICITY < ecc_threshold {
+    flog("Orbit is already circular (e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 4) + ").").
+    RETURN.
   }
 
-  // Vis-viva: circular speed at r minus current speed at r.
-  LOCAL v_circular IS SQRT(BODY:MU / r).
-  LOCAL v_orbit IS SQRT(BODY:MU * (2 / r - 1 / SHIP:ORBIT:SEMIMAJORAXIS)).
-  LOCAL circ_dv IS v_circular - v_orbit.
-
-  LOCAL circ_node IS NODE(node_time, 0, 0, circ_dv).
-  ADD circ_node.
-
-  flog("Circularization burn: " + ROUND(circ_dv, 1) + " m/s in " + ROUND(node_time - TIME:SECONDS) + " s.").
+  LOCAL circ_node IS orbit_circularize_node(burn_at).
+  flog("Circularization burn: " + ROUND(circ_node:DELTAV:MAG, 1) + " m/s in " + ROUND(circ_node:ETA) + " s.").
   flog("Press Y to burn, any other key to cancel.").
   TERMINAL:INPUT:CLEAR().
   LOCAL answer IS TERMINAL:INPUT:GETCHAR().
@@ -50,3 +49,6 @@ IF SHIP:ORBIT:ECCENTRICITY >= 1 {
     flog("Burn cancelled; node removed.").
   }
 }
+
+flog_start("circularize at " + where).
+circ_main().

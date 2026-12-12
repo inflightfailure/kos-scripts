@@ -6,8 +6,8 @@ import random
 import numpy as np
 import pytest
 
-from kos_ports import (COS, SIN, VCRS_LEFT, VCRS_RIGHT, lambert_solve,
-                       propagate)
+from kos_ports import (COS, SIN, VCRS_LEFT, VCRS_RIGHT, lambert_refine,
+                       lambert_solve, propagate)
 
 MU_KERBOL = 1.1723328e18
 # Transfers below go round the +y axis by the right-hand rule (x toward -z).
@@ -66,3 +66,20 @@ def test_opposite_points_have_no_solution():
     r1 = np.array([1.4e10, 0.0, 0.0])
     r2 = np.array([-2.0e10, 0.0, 0.0])
     assert lambert_solve(r1, r2, 1e7, MU_KERBOL, H_TRUE) is None
+
+
+def test_refine_walks_to_the_minimum_within_bounds():
+    # A smooth bowl with its minimum at (1000, 500), and no transfer for tof > 900.
+    def cost(t_dep, tof):
+        if tof > 900:
+            return [-1]
+        return [((t_dep - 1000) / 100) ** 2 + ((tof - 500) / 50) ** 2]
+
+    # Grid spacing 200 x 100, starting one grid step off in each direction.
+    t_dep, tof, ev = lambert_refine(cost, 1200, 600, 100, 50, min_dep=0, min_tof=0)
+    assert abs(t_dep - 1000) < 1 and abs(tof - 500) < 1
+    assert ev[0] < 1e-3
+
+    # A departure limit after the minimum stops it at the limit.
+    t_dep, _, _ = lambert_refine(cost, 1200, 600, 100, 50, min_dep=1100, min_tof=0)
+    assert 1100 < t_dep < 1110

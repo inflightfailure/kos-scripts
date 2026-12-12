@@ -9,7 +9,6 @@
 
 PARAMETER max_dv_per_burn IS 100.
 
-RUNONCEPATH("capture_node").
 RUNONCEPATH("true_anomaly").
 RUNONCEPATH("execute_maneuver").
 RUNONCEPATH("lore").
@@ -26,16 +25,15 @@ DECLARE FUNCTION oberth_main {
 
   // Record the soonest node, then replace it with smaller passes.
   LOCAL man_node IS NEXTNODE.
-  LOCAL node_params IS capture_node_parameters(man_node). // time, prograde, normal, radial
-  LOCAL node_time IS node_params[0].
+  LOCAL node_time IS man_node:TIME.
   LOCAL total_dv IS man_node:DELTAV:MAG.
   IF total_dv < 0.1 {
     flog("Maneuver node has no delta-v. Nothing to do.").
     RETURN.
   }
-  LOCAL unit_prograde IS node_params[1] / total_dv.
-  LOCAL unit_normal IS node_params[2] / total_dv.
-  LOCAL unit_radial IS node_params[3] / total_dv.
+  LOCAL unit_prograde IS man_node:PROGRADE / total_dv.
+  LOCAL unit_normal IS man_node:NORMAL / total_dv.
+  LOCAL unit_radial IS man_node:RADIALOUT / total_dv.
   LOCAL burn_ta IS true_anomaly_at_time(node_time, SHIP:ORBIT, BODY:MU).
 
   REMOVE man_node.
@@ -73,11 +71,10 @@ DECLARE FUNCTION oberth_main {
   flog("Oberth burn sequence complete after " + pass_count + " passes.").
 }
 
+flog_start("oberth_burn, " + max_dv_per_burn + " m/s per pass").
 IF SAS {
   SAS OFF.
   flog("SAS disabled.").
 }
-
-flog_start("oberth_burn, " + max_dv_per_burn + " m/s per pass").
 show_lore().
 oberth_main().

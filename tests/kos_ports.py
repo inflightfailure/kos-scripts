@@ -5,7 +5,7 @@ Each port follows its .ks function line for line, using kOS conventions
 When you change one of these .ks functions, change its port the same way:
 
   time_at_true_anomaly, true_anomaly_at_time  scripts/true_anomaly.ks
-  lambert_stumpff, lambert_solve               scripts/lambert.ks
+  lambert_stumpff, lambert_solve, lambert_refine  scripts/lambert.ks
   ejection_burn_angle                          tp_place_ejection, scripts/transfer_planner.ks
 
 The vectors are numpy arrays. kOS's VCRS is left-handed (KSP's frame); the
@@ -157,6 +157,25 @@ def lambert_solve(r1, r2, tof, mu, h_ref, vcrs=VCRS):
     g = a_param * math.sqrt(y / mu)
     gdot = 1 - y / r2m
     return (r2 - r1 * f) / g, (r2 * gdot - r1) / g
+
+
+def lambert_refine(cost_fn, t_dep, tof, d_dep, d_tof, min_dep, min_tof):
+    """Returns (t_dep, tof, cost_fn result). cost_fn returns a list, cost first."""
+    best_ev = cost_fn(t_dep, tof)
+    for _ in range(12):
+        moved = False
+        for delta in ((d_dep, 0), (-d_dep, 0), (0, d_tof), (0, -d_tof)):
+            try_dep = t_dep + delta[0]
+            try_tof = tof + delta[1]
+            if try_dep > min_dep and try_tof > min_tof:
+                ev = cost_fn(try_dep, try_tof)
+                if ev[0] >= 0 and (best_ev[0] < 0 or ev[0] < best_ev[0]):
+                    t_dep, tof, best_ev = try_dep, try_tof, ev
+                    moved = True
+        if not moved:
+            d_dep /= 2
+            d_tof /= 2
+    return t_dep, tof, best_ev
 
 
 # === transfer_planner.ks: tp_place_ejection ===

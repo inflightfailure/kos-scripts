@@ -14,7 +14,7 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
 - scripts/         All kOS scripts, flat. Ships/Script in the KSP install is a symlink
                    to this folder, so it *is* the Archive volume (0:); there's no copy step.
                    Libraries (execute_maneuver, execute_burn, orbit_lib, lambert, safe_dv,
-                   true_anomaly, capture_node, lore, flightlog) sit next to the programs that
+                   true_anomaly, lore, flightlog) sit next to the programs that
                    RUNONCEPATH them. scripts/logs/ holds flight logs (gitignored).
                    scripts/boot/ is the (empty) boot folder.
 - lore_generator/  Python: kerbals.json TinyDB, OpenAI profiles, lore watcher for lore.ks
@@ -65,7 +65,7 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
   (Claude: use getDiagnostics). Its "unable to find suffix" hints are usually
   false alarms on untyped parameters; check suffixes against ../KOS/src instead.
 - Pure math is checked offline: tests/kos_ports.py ports true_anomaly.ks, lambert.ks
-  and the tp_place_ejection geometry line for line; run `venv/bin/python -m pytest tests`.
+  (lambert_solve, lambert_refine) and the tp_place_ejection geometry line for line; run `venv/bin/python -m pytest tests`.
   Changing one of those .ks functions means changing its port too.
 - The VS Code language server doesn't notice files changed from the shell, so its
   diagnostics go stale after a Bash/Python edit.
