@@ -57,12 +57,13 @@ def parse_kerbals_from_sfs(filepath):
     for block in kerbal_blocks:
         kerbal = {}
         for line in block.strip().splitlines():
-            for attr in KERBATTRIBUTES:
-                if attr in line:
-                    key, val = attr, line.split('=')[1].strip()
-                    kerbal[key] = val
-                    break
-        kerbals.append(kerbal)
+            if '=' not in line:
+                continue
+            key, val = map(str.strip, line.split('=', 1))
+            if key in KERBATTRIBUTES:
+                kerbal[key] = val
+        if 'name' in kerbal:
+            kerbals.append(kerbal)
     return kerbals
 
 # Load into DB
@@ -70,7 +71,7 @@ def import_kerbals_to_db(sfs_path):
     db = KerbalDB()
     kerbals = parse_kerbals_from_sfs(sfs_path)
     for k in kerbals:
-        db.add_kerbal(k['name'], k['trait'])
+        db.add_kerbal(k['name'], k.get('trait', 'Unknown'))
     print(f"Imported {len(kerbals)} Kerbals.")
 
 def parse_missions_from_sfs(filepath):
@@ -124,7 +125,14 @@ def import_missions_to_db(sfs_path):
     print(f"Imported {len(missions)} missions.")
 
 
-# Example usage:
-sfs_path = Path.home() / ".local" / "share" / "Steam" / "steamapps" / "common" / "Kerbal Space Program" / "saves" / "2025 Pre-Apocalypse" / "persistent.sfs"
-import_kerbals_to_db(sfs_path)
-import_missions_to_db(sfs_path)
+DEFAULT_SAVE = "2025 Pre-Apocalypse"
+
+
+if __name__ == "__main__":
+    import sys
+
+    # Usage (from the repo root): python lore_generator/load_kerbals.py ["Save Name"]
+    save_name = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SAVE
+    sfs_path = Path.home() / ".local" / "share" / "Steam" / "steamapps" / "common" / "Kerbal Space Program" / "saves" / save_name / "persistent.sfs"
+    import_kerbals_to_db(sfs_path)
+    import_missions_to_db(sfs_path)

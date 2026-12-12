@@ -1,51 +1,36 @@
-DECLARE FUNCTION compute_max_safe_dv {
-    PARAMETER burn_dv_limit.
-    PARAMETER mu_val.
-    PARAMETER r_per_val.
-    PARAMETER v_per_vector.
-    PARAMETER burn_dir_vector.
-    PARAMETER dv_step.
-    PARAMETER safe_periapsis.
+// safe_dv.ks
+// Limits for burns that must not escape the SOI or run into a moon.
 
-    PRINT "Computing maximum safe Δv...".
+// === safe_boost_dv ===
+// Prograde delta-v at periapsis that raises apoapsis to max_ap_alt (meters
+// above sea level), capped at dv_cap. Returns 0 if apoapsis is already higher.
+FUNCTION safe_boost_dv {
+  PARAMETER dv_cap, max_ap_alt.
 
-    SET safe_periapsis TO safe_periapsis + BODY:RADIUS.
-    SET r_per_val TO MIN(SHIP:PERIAPSIS + BODY:RADIUS, r_val).
+  LOCAL r_pe IS SHIP:ORBIT:PERIAPSIS + BODY:RADIUS.
+  LOCAL r_ap IS max_ap_alt + BODY:RADIUS.
+  LOCAL v_now IS SQRT(BODY:MU * (2 / r_pe - 1 / SHIP:ORBIT:SEMIMAJORAXIS)).
+  LOCAL v_target IS SQRT(BODY:MU * (2 / r_pe - 2 / (r_pe + r_ap))).
+  RETURN MAX(0, MIN(dv_cap, v_target - v_now)).
+}
 
-    SET sim_dv TO 0.
+// === safe_encounter_ok ===
+// False if test_orbit's next patch is an encounter (moon, or planet when in a
+// solar orbit) whose periapsis is below min_pe or inside the atmosphere.
+// Escaping to the parent body counts as safe.
+FUNCTION safe_encounter_ok {
+  PARAMETER test_orbit, min_pe.
 
-    UNTIL sim_dv >= burn_dv_limit {
-        SET scaled_burn TO burn_dir_vector * sim_dv.
-        SET test_velocity_vector TO v_per_vector + scaled_burn.
-        SET speed TO test_velocity_vector:MAG.
-
-        IF r_per_val <= 0 {
-        PRINT "Error: invalid radius value r_per_val = " + r_per_val.
-        RETURN 0.
-        }
-
-        SET energy TO (speed^2 / 2) - (mu_val / r_per_val).
-        SET sma TO -mu_val / (2 * energy).
-        SET ecc TO ABS(1 - (r_per_val * speed^2) / mu_val).
-        SET peri TO sma * (1 - ecc).
-
-        // Mid-burn simulation
-        SET mid_dv TO sim_dv / 2.
-        SET mid_velocity_vector TO v_per_vector + (burn_dir_vector * mid_dv).
-        SET mid_speed TO mid_velocity_vector:MAG.
-        SET mid_energy TO (mid_speed^2 / 2) - (mu_val / r_per_val).
-        SET mid_sma TO -mu_val / (2 * mid_energy).
-        SET mid_ecc TO ABS(1 - (r_per_val * mid_speed^2) / mu_val).
-        SET mid_peri TO mid_sma * (1 - mid_ecc).
-
-        // PRINT "Δv: " + sim_dv + ", peri: " + (peri - BODY:RADIUS) + ", mid-peri: " + (mid_peri - BODY:RADIUS).
-
-        IF peri < safe_periapsis OR mid_peri < safe_periapsis {
-            BREAK.
-        }
-
-        SET sim_dv TO sim_dv + dv_step.
-    }
-
-    RETURN sim_dv.
+  IF NOT test_orbit:HASNEXTPATCH {
+    RETURN TRUE.
+  }
+  LOCAL nxt IS test_orbit:NEXTPATCH.
+  IF test_orbit:BODY:HASBODY AND nxt:BODY = test_orbit:BODY:BODY {
+    RETURN TRUE.
+  }
+  LOCAL min_alt IS min_pe.
+  IF nxt:BODY:ATM:EXISTS {
+    SET min_alt TO MAX(min_alt, nxt:BODY:ATM:HEIGHT + 10000).
+  }
+  RETURN nxt:PERIAPSIS > min_alt.
 }

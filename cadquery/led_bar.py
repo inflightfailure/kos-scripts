@@ -7,8 +7,6 @@ led_opening_width = 26.0
 led_opening_height = 6.0
 
 wall_thickness = 1.5
-standoff_diameter = 2.0
-standoff_height = board_thickness + 6  # Slightly taller than board
 
 # Enclosure internal dimensions
 inner_width = board_width + 1  # Clearance around board
@@ -23,7 +21,7 @@ outer_depth = inner_depth + wall_thickness
 # Size of the rectangular cutout (5-hole width)
 header_hole_width = 14  # 4 * 2.54 mm spacing
 header_hole_height = 3  # one row tall
-header_hole_depth = standoff_height + 2  # make it deeper than standoffs
+header_hole_depth = outer_depth
 
 # Position: center of the top row of the perfboard
 hole_x = -1  # centered left to right
@@ -41,6 +39,10 @@ base = (
 # === Create standoffs in one pass ===
 standoff_offset_x = (inner_width / 2) - 2.5
 standoff_offset_y = (inner_height / 2) - 2.5
+standoff_diameter = 2.0
+standoff_collar_diameter = 4.0
+collar_height = wall_thickness + 6
+standoff_height = 2
 
 standoff_locations = [
     ( standoff_offset_x,  standoff_offset_y),
@@ -49,15 +51,29 @@ standoff_locations = [
     (-standoff_offset_x, -standoff_offset_y),
 ]
 
-# Add the mounting pegs
-base = (
-    base.faces(">Z")
-    .workplane()
-    .transformed(offset=(0, 0, -inner_depth))  # move into the cavity
-    .pushPoints(standoff_locations)
-    .circle(standoff_diameter / 2)
-    .extrude(standoff_height)
-)
+# Add the mounting pegs with a wider top
+def make_standoff(loc):
+    return (
+        cq.Workplane("XY")
+        .transformed(offset=(0, 0, -inner_depth + wall_thickness))  # move into the cavity
+        .center(loc[0], loc[1])
+        .circle(standoff_collar_diameter / 2)
+        .extrude(collar_height)
+        .faces(">Z").workplane()
+        .circle(standoff_diameter / 2)
+        .extrude(standoff_height)
+    )
+
+# Combine all standoffs
+standoffs = cq.Workplane("XY")
+for loc in standoff_locations:
+    standoffs = standoffs.union(make_standoff(loc))
+
+# Place standoffs in the cavity
+standoffs = standoffs.translate((0, 0, outer_depth - inner_depth))
+
+# Merge with base
+base = base.union(standoffs)
 
 # Cut a hole in the base for the header pins
 base = (

@@ -6,3 +6,9 @@ scripts/createDragData.ks
 scripts/exec_lvd_control.ks
 scripts/lib_navball.ks
 scripts/lib_num_to_formatted_str.ks
+
+# Files written at runtime by lore.ks and lore_generator/
+# (crewlist.txt and crew_lore.txt are still tracked: `git rm --cached` them to stop)
+scripts/crewlist.txt
+scripts/crew_lore.txt
+scripts/crew_convo.txt

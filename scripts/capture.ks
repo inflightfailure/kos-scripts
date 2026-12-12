@@ -11,7 +11,12 @@ IF SAS {
 WAIT UNTIL SHIP:ORBIT:ECCENTRICITY >= 1.
 PRINT "Escape trajectory detected. Waiting for periapsis...".
 
-// Wait until we're close to periapsis (5 seconds before)
+// Warp to shortly before periapsis
+IF ETA:PERIAPSIS > 60 {
+    KUNIVERSE:TIMEWARP:WARPTO(TIME:SECONDS + ETA:PERIAPSIS - 45).
+    WAIT 1.
+    WAIT UNTIL KUNIVERSE:TIMEWARP:RATE = 1.
+}
 WAIT UNTIL ETA:PERIAPSIS < 30.
 
 PRINT "Approaching periapsis. Preparing for capture burn...".
@@ -23,7 +28,7 @@ PRINT "Burning retrograde...".
 
 // Burn until captured (eccentricity < 1) or timeout
 SET burnStart TO TIME:SECONDS.
-UNTIL SHIP:ORBIT:ECCENTRICITY < 1 OR SHIP:ORBIT:PERIAPSISALTITUDE < 0 {
+UNTIL SHIP:ORBIT:ECCENTRICITY < 1 OR SHIP:ORBIT:PERIAPSIS < 0 {
     IF TIME:SECONDS - burnStart > 60 {
         PRINT "Capture failed or timed out.".
         BREAK.
@@ -31,10 +36,12 @@ UNTIL SHIP:ORBIT:ECCENTRICITY < 1 OR SHIP:ORBIT:PERIAPSISALTITUDE < 0 {
     WAIT 0.1.
 }
 
-LOCK THROTTLE TO 0.
+UNLOCK THROTTLE.
+SET SHIP:CONTROL:PILOTMAINTHROTTLE TO 0.
+UNLOCK STEERING.
 
 IF SHIP:ORBIT:ECCENTRICITY < 1 {
-    PRINT "Capture successful. Final Periapsis: " + ROUND(SHIP:ORBIT:PERIAPSISALTITUDE, 0) + " m".
+    PRINT "Capture successful. Final Periapsis: " + ROUND(SHIP:ORBIT:PERIAPSIS, 0) + " m".
 } ELSE {
     PRINT "Capture failed or periapsis too low.".
 }

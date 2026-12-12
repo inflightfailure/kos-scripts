@@ -1,93 +1,64 @@
-// maneuver.ks - Function to execute a maneuver node
+// execute_maneuver.ks
+// execute_maneuver_node(node): point at the node, warp to it, burn, remove it.
+// Burn time comes from the Tsiolkovsky equation so the burn is centred on the node.
 
-RUN "execute_burn.ks".
+RUNONCEPATH("execute_burn").
 
 DECLARE FUNCTION execute_maneuver_node {
-    PARAMETER nicenode.
+  PARAMETER nicenode.
 
-    LOCAL g0 IS 9.80665.
+  LOCAL g0 IS 9.80665. // Standard gravity; Isp is defined against it on every body
 
-    IF SAS {
-        SAS OFF.
-        PRINT "SAS disabled.".
+  IF SAS {
+    SAS OFF.
+    PRINT "SAS disabled.".
+  }
+
+  // Thrust and thrust-weighted Isp of the engines that can fire now.
+  LOCAL total_thrust IS 0.
+  LOCAL isp_weighted IS 0.
+  FOR eng IN SHIP:ENGINES {
+    IF eng:AVAILABLETHRUST > 0 AND NOT eng:FLAMEOUT {
+      SET total_thrust TO total_thrust + eng:AVAILABLETHRUST.
+      SET isp_weighted TO isp_weighted + eng:ISP * eng:AVAILABLETHRUST.
     }
+  }
+  IF total_thrust <= 0 {
+    PRINT "No active engines: stage or activate an engine, then run again.".
+    RETURN.
+  }
+  LOCAL isp IS isp_weighted / total_thrust.
 
-    // Point to maneuver node direction
-    LOCK STEERING TO nicenode:BURNVECTOR.
-    PRINT "Locking steering to maneuver node.".
+  // Point to maneuver node direction
+  LOCK STEERING TO nicenode:BURNVECTOR.
+  PRINT "Locking steering to maneuver node.".
+  WAIT UNTIL VANG(SHIP:FACING:VECTOR, nicenode:BURNVECTOR) < 1.
+  PRINT "Ship aligned with maneuver node.".
 
-    // Wait until ship is pointed at the maneuver node
-    WAIT UNTIL VANG(SHIP:FACING:VECTOR, nicenode:BURNVECTOR) < 1.
-    PRINT "Ship aligned with maneuver node.".
+  // Burn time from the rocket equation, using the average mass during the burn.
+  LOCAL delta_v IS nicenode:DELTAV:MAG.
+  LOCAL m0 IS SHIP:MASS.
+  LOCAL mf IS m0 / CONSTANT:E ^ (delta_v / (isp * g0)).
+  LOCAL accel IS total_thrust / ((m0 + mf) / 2).
+  LOCAL burn_time IS delta_v / accel.
 
-    // Calculate delta-v required from the maneuver node
-    LOCAL deltaV IS nicenode:DELTAV:MAG.
+  // Burn starts half the burn time before the node
+  LOCAL burn_start_time IS nicenode:TIME - (burn_time / 2).
 
-    LIST ENGINES IN ship_engines.
-    LOCAL totalThrust IS 0.
-    LOCAL totalISPWeighted IS 0.
+  // Timewarp to just before burn start
+  IF burn_start_time - TIME:SECONDS > 30 {
+    KUNIVERSE:TIMEWARP:WARPTO(burn_start_time - 5).
+    WAIT 1.
+    WAIT UNTIL KUNIVERSE:TIMEWARP:RATE = 1.
+    WAIT 0.2.
+  }
 
-    IF ship_engines:LENGTH > 0 {
-        // Use main engines
-        FOR eng IN ship_engines {
-            IF eng:THRUSTLIMIT > 0 AND eng:FLAMEOUT = FALSE {
-                SET totalThrust TO totalThrust + eng:MAXTHRUST.
-                SET totalISPWeighted TO totalISPWeighted + (eng:ISP * eng:MAXTHRUST).
-            }
-        }
-        SET isp TO totalISPWeighted / totalThrust.
-        SET thrust TO totalThrust.
-    } ELSE {
-        // Use RCS if no engines
-        PRINT "No main engines found. Attempting RCS.".
-        RCS ON.
+  WAIT UNTIL burn_start_time - TIME:SECONDS <= 1.
+  PRINT "Burning for " + ROUND(burn_time, 1) + " seconds.".
 
-        // Estimate RCS thrust
-        SET rcsThrust TO 1.0. // A rough average total thrust for RCS clusters
-        SET rcsISP TO 220. // Approximate ISP for hydrazine
+  execute_burn(nicenode).
 
-        SET thrust TO rcsThrust.
-        SET isp TO rcsISP.
-    }
-
-    // Initial mass before burn
-    LOCAL m0 IS SHIP:MASS.
-
-    // Compute final mass using Tsiolkovsky equation
-    LOCAL mf IS m0 / (constant:e() ^ (deltaV / (isp * g0))).
-
-    // Average mass during burn (approximate)
-    LOCAL mAvg IS (m0 + mf) / 2.
-
-    // Average acceleration = Thrust / Average Mass
-    LOCAL accel IS thrust / mAvg.
-
-    // Estimated burn time
-    LOCAL burnTime IS deltaV / accel.
-
-    // Burn starts at T - half burn time
-    LOCAL burnStartTime IS nicenode:TIME - (burnTime / 2).
-
-    // Timewarp to just before burn start
-    IF burnStartTime - time:seconds > 30 {
-        kuniverse:timewarp:warpto(burnStartTime - 5).
-        WAIT 1.
-        WAIT UNTIL kuniverse:timewarp:rate = 1.
-        WAIT 0.2.
-    }
-
-    // Point to maneuver node direction again
-    LOCK STEERING TO nicenode:BURNVECTOR.
-
-    // Wait until burn start time
-    WAIT UNTIL burnStartTime - time:seconds <= 1.
-    PRINT "Burning for " + ROUND(burnTime, 1) + " seconds.".
-
-    // Execute burn
-    execute_burn(nicenode).
-
-    UNLOCK STEERING.
-
-    REMOVE nicenode.
-    PRINT "Maneuver complete.".
+  UNLOCK STEERING.
+  REMOVE nicenode.
+  PRINT "Maneuver complete.".
 }

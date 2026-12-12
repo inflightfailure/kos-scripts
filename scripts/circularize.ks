@@ -1,72 +1,50 @@
-// Constants
-SET ECC_THRESHOLD TO 0.05. // Maximum acceptable eccentricity
+// circularize.ks - Circularize at apoapsis (default) or periapsis, after confirmation.
+//
+// Usage:
+//   RUN circularize.               // burn at apoapsis
+//   RUNPATH("circularize", "pe").  // burn at periapsis
 
-// Ensure we're in orbit around a body
-IF NOT SHIP:ORBIT:BODY:HASATMOSPHERE OR SHIP:ORBIT:PERIAPSIS > SHIP:ORBIT:BODY:ATMOSPHEREHEIGHT {
-    PRINT "Verifying orbital eccentricity...".
-    
-    // Check eccentricity
-    SET ecc TO SHIP:ORBIT:ECCENTRICITY.
-    PRINT "Eccentricity is: " + ROUND(ecc, 3).
+PARAMETER where IS "ap".
 
-    IF ecc > ECC_THRESHOLD {
-        PRINT "Orbit too eccentric. Circularizing...".
-        
-        // Decide where to circularize: at apoapsis or periapsis
-        SET useApoapsis TO SHIP:ORBIT:APOAPSIS > SHIP:ORBIT:PERIAPSIS.
-        IF useApoapsis {
-            SET r TO SHIP:ORBIT:APOAPSIS.
-            SET eta TO SHIP:ORBIT:TIMEAT(SHIP:ORBIT:APOAPSIS).
-        } ELSE {
-            SET r TO SHIP:ORBIT:PERIAPSIS.
-            SET eta TO SHIP:ORBIT:TIMEAT(SHIP:ORBIT:PERIAPSIS).
-        }
+RUNONCEPATH("execute_maneuver").
 
-        // Calculate deltaV required to circularize
-        SET mu TO SHIP:BODY:MU.
-        SET v_circular TO SQRT(mu / r).
-        SET v_orbit TO SQRT(2 * mu / r - mu / SHIP:ORBIT:SEMI MAJOR AXIS).
-        SET deltaV TO v_circular - v_orbit.
+LOCAL ecc_threshold IS 0.005. // Below this the orbit counts as circular
 
-        // Estimate burn time
-        SET burnTime TO (SHIP:MASS * ABS(deltaV)) / (SHIP:MAXTHRUST / SHIP:AVAILABLETHRUST).
-
-        // Display burn information
-        PRINT "Estimated Delta-V: " + ROUND(deltaV, 2) + " m/s".
-        PRINT "Burn begins in: " + ROUND(eta, 1) + " seconds".
-        PRINT "Estimated burn duration: " + ROUND(burnTime, 1) + " seconds".
-
-        // Ask user to confirm
-        PRINT "Type YES to confirm the burn or anything else to cancel.".
-        SET confirm TO "".
-        UNTIL confirm:UPPER = "YES" OR confirm:UPPER ≠ "" {
-            INPUT confirm.
-        }
-
-        IF confirm:UPPER = "YES" {
-            // Create and configure the maneuver node
-            SET node TO NODE(TIME + eta).
-            SET progradeVec TO SHIP:VELOCITY:ORBIT:NORMALIZED.
-            node:ADDDELTAV(progradeVec * deltaV).
-
-            WAIT UNTIL ETA:NODE(0) < 30.
-
-            LOCK STEERING TO NODE(0):DIRECTION.
-
-            WAIT UNTIL ETA:NODE(0) < 3.
-
-            SET THROTTLE TO 1.
-            WAIT burnTime.
-            SET THROTTLE TO 0.
-
-            REMOVE NODE(0).
-            PRINT "Circularization complete.".
-        } ELSE {
-            PRINT "Burn cancelled by user.".
-        }
-    } ELSE {
-        PRINT "Orbit is already circular.".
-    }
+IF SHIP:ORBIT:ECCENTRICITY >= 1 {
+  PRINT "Orbit is hyperbolic; run capture first.".
+} ELSE IF BODY:ATM:EXISTS AND SHIP:ORBIT:PERIAPSIS < BODY:ATM:HEIGHT AND where:TOLOWER() = "pe" {
+  PRINT "Periapsis is inside the atmosphere; circularize at apoapsis instead.".
+} ELSE IF SHIP:ORBIT:ECCENTRICITY < ecc_threshold {
+  PRINT "Orbit is already circular (e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 4) + ").".
 } ELSE {
-    PRINT "Warning: Orbit may be within atmospheric boundary!".
+  LOCAL node_time IS 0.
+  LOCAL r IS 0.
+  IF where:TOLOWER() = "pe" {
+    SET node_time TO TIME:SECONDS + ETA:PERIAPSIS.
+    SET r TO SHIP:ORBIT:PERIAPSIS + BODY:RADIUS.
+  } ELSE {
+    SET node_time TO TIME:SECONDS + ETA:APOAPSIS.
+    SET r TO SHIP:ORBIT:APOAPSIS + BODY:RADIUS.
+  }
+
+  // Vis-viva: circular speed at r minus current speed at r.
+  LOCAL v_circular IS SQRT(BODY:MU / r).
+  LOCAL v_orbit IS SQRT(BODY:MU * (2 / r - 1 / SHIP:ORBIT:SEMIMAJORAXIS)).
+  LOCAL circ_dv IS v_circular - v_orbit.
+
+  LOCAL circ_node IS NODE(node_time, 0, 0, circ_dv).
+  ADD circ_node.
+
+  PRINT "Circularization burn: " + ROUND(circ_dv, 1) + " m/s in " + ROUND(node_time - TIME:SECONDS) + " s.".
+  PRINT "Press Y to burn, any other key to cancel.".
+  TERMINAL:INPUT:CLEAR().
+  LOCAL answer IS TERMINAL:INPUT:GETCHAR().
+
+  IF answer:TOUPPER() = "Y" {
+    execute_maneuver_node(circ_node).
+    PRINT "Circularization complete. e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 4).
+  } ELSE {
+    REMOVE circ_node.
+    PRINT "Burn cancelled; node removed.".
+  }
 }

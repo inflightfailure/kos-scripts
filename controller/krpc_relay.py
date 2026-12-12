@@ -1,7 +1,6 @@
 import krpc
 import serial
 import time
-import struct
 import sys
 
 def connect_to_ksp(max_attempts=5, retry_delay=5):
@@ -96,7 +95,6 @@ while True:
     print(f"Charge amount: {electric_charge}, Max: {electric_charge_max}, Percent: {charge_percent}")
 
     alt = int(vessel.flight().mean_altitude if use_mean else vessel.flight().surface_altitude)
-    apoapsis = int(vessel.orbit.apoapsis_altitude)
     ser.write(f"{alt}:{charge_percent}\n".encode())
     time.sleep(0.5)  # 0.1 causes annoying flicker
 

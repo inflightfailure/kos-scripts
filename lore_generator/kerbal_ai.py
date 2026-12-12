@@ -2,9 +2,19 @@ import os
 import json
 from typing import Dict
 import openai
+from pathlib import Path
+from tinydb import TinyDB, Query
 
 # Load API key from environment variable
 openai.api_key = os.getenv("OPENAI_API_KEY")
+
+
+SCRIPT_DIR = Path(".") / "scripts"
+CREW_FILE = SCRIPT_DIR / "crewlist.txt"
+LORE_FILE = SCRIPT_DIR / "crew_lore.txt"
+CONVO_FILE = SCRIPT_DIR / "crew_convo.txt"
+KERBAL_DB_PATH = Path("kerbals.json")  # Your TinyDB path
+
 
 def generate_kerbal_profile(name: str, role: str, model="gpt-4o") -> Dict:
     prompt = f"""
@@ -53,7 +63,7 @@ Role: {role}
     """
 
     response = openai.chat.completions.create(
-        model="gpt-4",
+        model=model,
         messages=[
             {"role": "user", "content": prompt}
         ],
@@ -69,24 +79,19 @@ Role: {role}
         print("Raw response:", response)
     return {}
 
-def generate_kerbal_story(crew_traits: Dict[str, Dict], event: str, summary: str) -> str:
-    crew_descriptions = "\n".join(
-        [f"- {name} ({traits['role']}): {traits.get('personality', '')}" for name, traits in crew_traits.items()]
-    )
+def generate_kerbal_story(crew_info: list, status: str, biome: str, model="gpt-4o") -> str:
     prompt = f"""
-Using the following crew details, write a short, funny, lore-friendly story (1 paragraph max) about the incident below:
-
+Using the following Kerbal Space Program crew details, vessel status, and current biome, write a short, funny, lore-friendly conversation amongst the crew members or, if there is only one crew member, describe an amusing incident or situation they find themselves in.
 Crew:
-{crew_descriptions}
+{crew_info}
+Vessel Status: {status}
+Biome: {biome}
 
-Event: {event}
-Summary: {summary}
-
-Only return the story paragraph as plain text.
+Provide only the character's name and their dialogue, as in the script for a play.
     """
 
     response = openai.chat.completions.create(
-        model="gpt-4",
+        model=model,
         messages=[{"role": "user", "content": prompt.strip()}],
         temperature=0.9
     )
@@ -94,19 +99,38 @@ Only return the story paragraph as plain text.
     return response.choices[0].message.content.strip()
 
 
-if __name__ == "__main__":
-    # Example usage
-    kerbal_name = "Jebediah Kerman"
-    kerbal_role = "Pilot"
-    profile = generate_kerbal_profile(kerbal_name, kerbal_role)
-    print(json.dumps(profile, indent=2))
+def load_crew(file_path: Path) -> list:
+    if not os.path.exists(file_path):
+        return []
 
-    # crew_traits = {
-    #     "Jebediah Kerman": {"role": "Pilot", "personality": "Fearless and slightly reckless"},
-    #     "Bill Kerman": {"role": "Engineer", "personality": "Cautious and methodical"},
-    #     "Bob Kerman": {"role": "Scientist", "personality": "Curious and adventurous"}
-    # }
-    # event = "A mishap during a routine launch"
-    # summary = "The rocket almost tipped over but was saved at the last second."
-    # story = generate_kerbal_story(crew_traits, event, summary)
-    # print(story)
+    with open(file_path, 'r', encoding='utf-8') as f:
+        return [line.strip() for line in f if line.strip()]
+
+def load_kerbal_profile(db: TinyDB, name: str):
+    Kerbal = Query()
+    return db.table("kerbals").get(Kerbal.name == name)
+
+
+if __name__ == "__main__":
+    crew_list = load_crew(CREW_FILE)
+    if not crew_list:
+        print(f"Unable to load crew list from {CREW_FILE}. Please ensure the file exists and is formatted correctly.")
+        exit(1)
+
+    crew_info = []
+    for crew_member in crew_list:
+        name = crew_member.strip()
+        profile = load_kerbal_profile(TinyDB(KERBAL_DB_PATH), name)
+        if profile:
+            member_info = {"name": name, "profile": profile}
+            crew_info.append(member_info)
+        else:
+            print(f"⚠️ No profile found for {name} in kerbals.json")
+
+    story = generate_kerbal_story(crew_info, status="Orbiting", biome="Kerbin's Grasslands")
+    print(story)
+    story_lines = [line for line in story.split('\n') if line.strip()]
+
+    with open(CONVO_FILE, 'w', encoding='utf-8') as f:
+        for line in story_lines:
+            f.write(f"{line}\n")

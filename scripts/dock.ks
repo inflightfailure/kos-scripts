@@ -1,106 +1,167 @@
-// dock.ks
-// Final approach and automatic docking script
-// Author: Nick + ChatGPT
-// Assumes you are already within ~1 km of the target
-// Uses RCS for precise maneuvers
+// dock.ks - Dock with a target docking port using RCS translation.
+//
+// Usage: target a docking port (or a vessel: a free port of the same size is
+// picked), come within a few hundred meters at low relative speed
+// (rendezvous.ks ends there), then
+//   RUN dock.
+//   RUNPATH("dock", 30, 1).
+//     standoff:  distance in front of the target port where the final
+//                straight-in approach starts, meters
+//     max_speed: speed limit while moving between waypoints, m/s
+//
+// Needs RCS that can translate in all six directions and enough monopropellant.
+// The ship controls from its docking port, points at the target port, then
+// moves: out to the side if it starts behind the port, to the standoff point
+// on the port's axis, and straight in at a crawl.
 
-CLEARSCREEN.
-PRINT "Docking script started.".
+PARAMETER standoff IS 30, max_speed IS 1.
 
-// --- 1. Find Docking Ports ---
+LOCAL my_port IS 0.
+LOCAL target_port IS 0.
 
-// Find the first available docking port on your ship
-SET myPort TO SHIP:DOCKINGPORTS[0].
+// === dock_find_ports ===
+// Pick our port and the target port; false if there's no matching pair.
+FUNCTION dock_find_ports {
+  IF NOT HASTARGET {
+    PRINT "Set a target vessel or docking port first.".
+    RETURN FALSE.
+  }
+  LOCAL candidates IS LIST().
+  IF TARGET:ISTYPE("DockingPort") {
+    candidates:ADD(TARGET).
+  } ELSE IF TARGET:ISTYPE("Vessel") {
+    FOR port IN TARGET:DOCKINGPORTS {
+      IF port:STATE = "Ready" {
+        candidates:ADD(port).
+      }
+    }
+  }
+  FOR mine IN SHIP:DOCKINGPORTS {
+    IF mine:STATE = "Ready" {
+      FOR theirs IN candidates {
+        IF theirs:NODETYPE = mine:NODETYPE {
+          SET my_port TO mine.
+          SET target_port TO theirs.
+          RETURN TRUE.
+        }
+      }
+    }
+  }
+  PRINT "No free pair of matching docking ports found.".
+  RETURN FALSE.
+}
 
-// Find the first docking port on the target
-SET targetPort TO TARGET:DOCKINGPORTS[0].
+// === dock_translate ===
+// Command RCS to change our velocity relative to the target toward want_vel.
+FUNCTION dock_translate {
+  PARAMETER want_vel.
+  LOCAL rel_vel IS SHIP:VELOCITY:ORBIT - target_port:SHIP:VELOCITY:ORBIT.
+  LOCAL cmd IS (want_vel - rel_vel) * 2.
+  IF cmd:MAG < 0.04 {
+    SET cmd TO V(0, 0, 0). // deadband: save monopropellant
+  }
+  SET SHIP:CONTROL:TRANSLATION TO V(
+    MAX(-1, MIN(1, VDOT(cmd, SHIP:FACING:STARVECTOR))),
+    MAX(-1, MIN(1, VDOT(cmd, SHIP:FACING:TOPVECTOR))),
+    MAX(-1, MIN(1, VDOT(cmd, SHIP:FACING:FOREVECTOR)))).
+}
 
-PRINT "My Docking Port: " + myPort.
-PRINT "Target Docking Port: " + targetPort.
+// === dock_docked ===
+FUNCTION dock_docked {
+  RETURN my_port:STATE:CONTAINS("Docked") OR my_port:STATE:CONTAINS("PreAttached").
+}
 
-// --- 2. Set Up for Docking ---
+// === dock_cleanup ===
+FUNCTION dock_cleanup {
+  SET SHIP:CONTROL:TRANSLATION TO V(0, 0, 0).
+  SET SHIP:CONTROL:NEUTRALIZE TO TRUE.
+  UNLOCK STEERING.
+}
 
-// Turn on RCS for fine control
-RCS ON.
+// === dock_main ===
+FUNCTION dock_main {
+  IF NOT dock_find_ports() {
+    RETURN.
+  }
+  LOCAL start_dist IS (target_port:NODEPOSITION - my_port:NODEPOSITION):MAG.
+  IF start_dist > 2000 {
+    PRINT "Target is " + ROUND(start_dist) + " m away: run rendezvous first.".
+    RETURN.
+  }
+  PRINT "Docking " + my_port:NAME + " to " + target_port:NAME + " (" + ROUND(start_dist) + " m).".
 
-// --- 3. Vector Math: Steering Toward the Docking Port ---
+  IF SAS {
+    SAS OFF.
+  }
+  RCS ON.
+  my_port:CONTROLFROM().
+  LOCK STEERING TO LOOKDIRUP(-target_port:PORTFACING:FOREVECTOR, target_port:PORTFACING:UPVECTOR).
 
-// This part uses basic vector subtraction:
-// Vector from my port to target port = target position - my position
+  // Hold position while turning to face the port.
+  LOCAL give_up IS TIME:SECONDS + 90.
+  UNTIL (VANG(SHIP:FACING:FOREVECTOR, -target_port:PORTFACING:FOREVECTOR) < 2 AND SHIP:ANGULARVEL:MAG < 0.02) OR TIME:SECONDS > give_up {
+    dock_translate(V(0, 0, 0)).
+    WAIT 0.
+  }
 
-PRINT "Aligning with docking port...".
-LOCK STEERING TO (targetPort:POSITION - myPort:POSITION):NORMALIZED.
+  // Waypoints as offsets from the target port: LIST(along its axis, sideways).
+  LOCAL fore IS target_port:PORTFACING:FOREVECTOR.
+  LOCAL rel0 IS my_port:NODEPOSITION - target_port:NODEPOSITION.
+  LOCAL side IS VXCL(fore, rel0).
+  IF side:MAG < 1 {
+    SET side TO target_port:PORTFACING:STARVECTOR.
+  }
+  SET side TO side:NORMALIZED.
+  LOCAL clearance IS MAX(standoff, target_port:SHIP:BOUNDS:SIZE:MAG / 2 + 10).
+  LOCAL waypoints IS LIST().
+  IF VDOT(rel0, fore) < standoff * 0.8 AND VDOT(rel0, side) < clearance {
+    waypoints:ADD(LIST(VDOT(rel0, fore), clearance)). // out to the side first
+    waypoints:ADD(LIST(standoff, clearance)).
+  }
+  waypoints:ADD(LIST(standoff, 0)).
 
-// Explanation:
-// (targetPort:POSITION - myPort:POSITION)
-//    - This creates a vector pointing from your port **toward** the target port.
-// :NORMALIZED
-//    - This turns the vector into a *unit vector* (length = 1), good for just pointing without adding unwanted thrust.
+  FOR wp IN waypoints {
+    PRINT "Moving to " + ROUND(wp[0]) + " m in front, " + ROUND(wp[1]) + " m to the side.".
+    LOCAL arrived IS FALSE.
+    UNTIL arrived {
+      LOCAL target_pos IS target_port:NODEPOSITION + fore * wp[0] + side * wp[1].
+      LOCAL err IS target_pos - my_port:NODEPOSITION.
+      LOCAL want_speed IS MIN(max_speed, err:MAG / 10).
+      dock_translate(err:NORMALIZED * want_speed).
+      LOCAL rel_speed IS (SHIP:VELOCITY:ORBIT - target_port:SHIP:VELOCITY:ORBIT):MAG.
+      SET arrived TO err:MAG < 1 AND rel_speed < 0.1.
+      WAIT 0.
+    }
+  }
 
-// Wait for the steering to settle
-WAIT 5.
+  // Final approach: fix sideways error first, then creep in along the axis.
+  PRINT "Final approach.".
+  UNTIL dock_docked() {
+    SET fore TO target_port:PORTFACING:FOREVECTOR.
+    LOCAL rel IS my_port:NODEPOSITION - target_port:NODEPOSITION.
+    LOCAL axial IS VDOT(rel, fore).
+    LOCAL lateral IS VXCL(fore, rel).
+    LOCAL want_vel IS -lateral * 0.2.
+    IF want_vel:MAG > 0.5 {
+      SET want_vel TO want_vel:NORMALIZED * 0.5.
+    }
+    IF lateral:MAG < MAX(0.2, axial * 0.05) {
+      SET want_vel TO want_vel - fore * MIN(max_speed, 0.1 + axial / 20).
+    }
+    dock_translate(want_vel).
+    PRINT "  axial " + ROUND(axial, 1) + " m, lateral " + ROUND(lateral:MAG, 2) + " m   " AT (0, TERMINAL:HEIGHT - 2).
+    IF rel:MAG > 3 * clearance {
+      PRINT "Drifted away. Stopping.".
+      BREAK.
+    }
+    WAIT 0.
+  }
 
-// --- 4. Vector Math: Match Velocities ---
+  dock_cleanup().
+  IF dock_docked() {
+    PRINT "Docked.".
+    RCS OFF.
+  }
+}
 
-PRINT "Matching velocities...".
-
-// Here's the key idea: you want your relative velocity (your speed *compared to* the target) to be very low
-LOCK THROTTLE TO 0.
-
-// Calculate the relative velocity vector
-SET relVelVec TO (SHIP:VELOCITY:ORBIT - TARGET:VELOCITY:ORBIT).
-
-// Now, burn opposite to that vector to slow down your relative motion
-LOCK STEERING TO relVelVec:NORMALIZED:NEGATED.
-
-// Explanation:
-// relVelVec:NORMALIZED:NEGATED
-//    - First, normalize the velocity difference to get a direction.
-//    - Then negate it (point opposite) to **burn against your relative motion**.
-
-LOCK THROTTLE TO 0.2.
-
-WAIT UNTIL relVelVec:MAG < 0.5.
-
-// Explanation:
-// relVelVec:MAG
-//    - The "magnitude" (MAG) of a vector is its length (i.e., speed here).
-// We wait until we're almost completely stationary relative to the target.
-
-LOCK THROTTLE TO 0.
-
-PRINT "Velocities matched.".
-
-// --- 5. Approach Slowly Toward Target ---
-
-PRINT "Approaching docking port...".
-
-LOCK STEERING TO (targetPort:POSITION - myPort:POSITION):NORMALIZED.
-
-LOCK THROTTLE TO 0.1.
-
-WAIT UNTIL myPort:POSITION:DISTANCE(targetPort:POSITION) < 5.
-
-// Explanation:
-// myPort:POSITION:DISTANCE(targetPort:POSITION)
-//    - This gives the straight-line distance between the two docking ports.
-
-LOCK THROTTLE TO 0.
-
-PRINT "Within 5 meters. Fine approach...".
-
-LOCK THROTTLE TO 0.05.
-
-WAIT UNTIL myPort:POSITION:DISTANCE(targetPort:POSITION) < 0.5.
-
-LOCK THROTTLE TO 0.
-
-PRINT "Docking should occur momentarily...".
-
-// Wait for docking to happen
-WAIT UNTIL myPort:DOCKED.
-
-PRINT "Docking successful! Congratulations!".
-
-RCS OFF.
-
+dock_main().

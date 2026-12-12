@@ -1,2 +1,124 @@
 # kos-scripts
-Scripts to automate Kerbal Space Program using the kOS mod
+
+Scripts to automate Kerbal Space Program with the [kOS](https://ksp-kos.github.io/KOS/) mod,
+plus a few side projects: an LLM-written crew "lore" generator, a Teensy-based hardware
+display fed by kRPC, and CadQuery models for its enclosure.
+
+Tested with KSP 1.12.x and kOS 1.5.1.
+
+## Layout
+
+| Path | What's there |
+|------|--------------|
+| `scripts/` | kOS scripts (`.ks`). This folder *is* the kOS Archive volume (see Setup). |
+| `lore_generator/` | Python: import kerbals from a save into TinyDB, generate profiles with OpenAI, serve crew lore to `lore.ks`. |
+| `controller/` | `krpc_relay.py` (kRPC → USB serial) and Teensy sketches for the LCD, LED bar and dot-matrix displays. |
+| `cadquery/` | CadQuery models (and STEP/3MF exports) for the LED bar enclosure. |
+| `fritzing/` | Breadboard wiring for the Teensy. |
+| `fonts/` | Share Tech Mono (OFL), used by the CAD labels. |
+
+## Setup
+
+kOS reads scripts from `Ships/Script` in the KSP install. Make that a symlink to this
+repo's `scripts/` (move any existing `Script` folder aside first), so edits here are live
+in game with no copy step:
+
+```sh
+KSP="$HOME/.local/share/Steam/steamapps/common/Kerbal Space Program"
+ln -s "$PWD/scripts" "$KSP/Ships/Script"
+```
+
+Then, in the kOS terminal, `SWITCH TO 0.` and `RUN <name>.` (or `RUNPATH("<name>", args)`
+to pass parameters).
+
+For the Python tools (Python 3.13+):
+
+```sh
+python3 -m venv venv && . venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Flight scripts
+
+Libraries (load with `RUNONCEPATH`, they only define functions):
+
+| Script | Provides |
+|--------|----------|
+| `execute_maneuver.ks` | `execute_maneuver_node(node)`: align, warp to the burn, burn centred on the node (Tsiolkovsky burn time), remove the node. |
+| `execute_burn.ks` | `execute_burn(node)`: the burn itself, with physics warp for long burns and throttle-down at the end. |
+| `orbit_lib.ks` | `orbit_node_from_vector(ut, dv_vector)`, `orbit_apsis_node("ap"/"pe", alt)` and `orbit_circularize_node("ap"/"pe")`. Each adds the node and returns it. |
+| `lambert.ks` | `lambert_solve(r1, r2, tof, mu, h_ref)`: velocities for the orbit from r1 to r2 in `tof` seconds (single revolution). |
+| `safe_dv.ks` | `safe_boost_dv(dv_cap, max_ap_alt)` and `safe_encounter_ok(orbit, min_pe)` (is the next moon/planet encounter clear of the surface and atmosphere?). |
+| `true_anomaly.ks` | `time_at_true_anomaly(ta, orbit, mu)` (next UT at a true anomaly) and `true_anomaly_at_time(ut, orbit, mu)`. Elliptical orbits only. |
+| `capture_node.ks` | `capture_node_parameters(node)`: `LIST(time, prograde, normal, radial)`. |
+| `lore.ks` | `show_lore()`: send the crew list to the lore watcher and print the reply. |
+
+Programs. Most refuse to start while other maneuver nodes exist, because the predictions
+they use assume those nodes get flown.
+
+| Script | Usage | Does |
+|--------|-------|------|
+| `maneuver.ks` | `RUN maneuver.` | Execute the next maneuver node. |
+| `ap-pe.ks` | `RUNPATH("ap-pe", "pe", 80000).` | Make and execute a node that sets periapsis (`"pe"`, burns at apoapsis) or apoapsis (`"ap"`, burns at periapsis), altitude in meters. With no arguments, waits for a node you plan. |
+| `circularize.ks` | `RUN circularize.` or `RUNPATH("circularize", "pe").` | Circularize at apoapsis (default) or periapsis, after a Y/N prompt. |
+| `capture.ks` | `RUN capture.` | On a hyperbolic approach, warp to periapsis and burn retrograde until captured. |
+| `oberth_burn.ks` | `RUN oberth_burn.` or `RUNPATH("oberth_burn", 150).` | Split the next node into passes of at most 100 (or N) m/s, each at the node's true anomaly on successive orbits. Shows crew lore first. |
+| `rendezvous.ks` | Target a vessel, `RUN rendezvous.` | Match planes, fly the cheapest Lambert intercept, kill relative speed at closest approach, then close in to 150 m (or `RUNPATH("rendezvous", meters)`). |
+| `dock.ks` | Target a port or vessel, `RUN dock.` | RCS docking: control from our port, face the target port, go round to its axis if we start behind it, then straight in. Optional standoff distance and speed limit. |
+| `transfer_planner.ks` | `RUNPATH("transfer_planner", "Duna").` | Scan departure dates and flight times (Lambert), let you pick one of up to five windows, refine it and place the node: an ejection burn from a parking orbit, or a direct burn from a solar orbit. Pass `TRUE` as a second argument to fly it. |
+| `plan_duna_transfer.ks` | `RUN plan_duna_transfer.` | `transfer_planner` to Duna, flown. |
+| `boost_burn.ks` | `RUN boost_burn.` | One prograde burn at periapsis using the current stage, keeping apoapsis below 80% of the SOI and clear of moons. |
+| `spiral_out.ks` | `RUN spiral_out.` | Low-thrust escape: burn an arc around periapsis each orbit until escaping, then coast out of the SOI. Flies through safe moon encounters, corrects dangerous ones. |
+| `main_transfer.ks` | `RUN main_transfer.` or `RUNPATH("main_transfer", "Eve").` | Chemical boost (`boost_burn`), stage to the ion engines, `spiral_out`, then `transfer_planner` from solar orbit. |
+| `low_thrust_duna.ks` | `RUN low_thrust_duna.` | `main_transfer` to Duna without the chemical boost. |
+| `spiral_new.ks` | `RUN spiral_new.` | Earlier low-thrust spiral: prograde burns at periapsis until eccentricity 0.95. Needs two planned nodes (transfer + correction); the transfer steps after the spiral are commented out. |
+| `landksc.ks` | `RUN landksc.` | From a low equatorial Kerbin orbit: time the deorbit burn with the Trajectories mod, trim the landing point before entry, then land on parachutes or with a powered landing. |
+| `eve_constellation.ks` | `RUN eve_constellation.` | Release satellites one per `STAGE` into evenly spaced slots of one circular orbit (default 3 at 1000 km), using resonant phasing orbits. The kOS CPU must be on the carrier. |
+| `test.ks` | | Scratch. |
+
+`rendezvous`, `dock`, `transfer_planner`, `boost_burn`, `spiral_out`, `main_transfer`,
+`landksc` and `eve_constellation` were rewritten from non-working drafts in December 2026
+and haven't been flown yet. The Lambert solver and the ejection geometry were checked
+numerically against a simulated two-body orbit; the rest needs in-game testing.
+
+### Third-party scripts
+
+Gitignored, kept locally: `lib_navball.ks` and `lib_num_to_formatted_str.ks` from
+[KSLib](https://github.com/KSP-KOS/KSLib) (MIT), and `exec_lvd_control.ks` /
+`createDragData.ks` from KSPTOT's Launch Vehicle Designer (`createDragData` also needs
+Ren0k's `dragProfile/` scripts, which aren't here).
+
+## Crew lore
+
+`kerbals.json` (gitignored, at the repo root) is a TinyDB of the kerbals in a save. Run
+everything from the repo root:
+
+```sh
+python lore_generator/load_kerbals.py "2025 Pre-Apocalypse"  # import kerbals + missions from a save
+OPENAI_API_KEY=... python lore_generator/generate_profiles.py   # add an LLM profile to each kerbal
+python lore_generator/backup_kerbals_db.py                      # copy kerbals.json to ../backups/
+python lore_generator/generate_crew_lore.py                     # watcher for lore.ks (leave running)
+```
+
+How `lore.ks` and the watcher talk, through files in `scripts/`:
+
+1. `show_lore()` deletes the old `crew_lore.txt` and writes the crew names to `crewlist.txt`.
+2. `generate_crew_lore.py` sees `crewlist.txt` change and writes `crew_lore.txt` from the profiles.
+3. `lore.ks` prints it. If nothing arrives in 15 s it says so and the flight script carries on.
+
+`lore_generator/kerbal_ai.py` run directly (work in progress) writes an LLM crew conversation
+for the current `crewlist.txt` to `scripts/crew_convo.txt`.
+
+## Hardware display
+
+`controller/krpc_relay.py` connects to the kRPC server in game and sends
+`<altitude>:<charge %>\n` over USB serial every 0.5 s. A `T` from the board toggles between
+surface and mean altitude. That's the protocol `led_bar/led_bar.ino` expects (altitude on a
+16x2 serial LCD, electric charge on a 10-segment LED bar through two shift registers).
+`teensy_sketch.ino` is the earlier LCD-only version, and `dot_matrix.ino` expects an
+`A:<altitude>:...` line for its altitude graph, which the relay doesn't currently send.
+
+## License
+
+GPL-3.0; see `LICENSE`. Third-party pieces keep their own licenses (KSLib: MIT; Share Tech
+Mono: OFL, `fonts/OFL.txt`).

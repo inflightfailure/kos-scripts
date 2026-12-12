@@ -1,75 +1,69 @@
-// boost_burn.ks
-// Performs a high-thrust Oberth-style burn using the available delta-v budget
+// boost_burn.ks - High-thrust Oberth boost: one prograde burn at periapsis
+// that raises apoapsis as far as the current stage allows, while staying
+// inside the SOI and clear of moons. main_transfer runs it before switching
+// to ion engines.
+//
+// Usage:
+//   RUN boost_burn.
+//   RUNPATH("boost_burn", 0.8, 10000).
+//     max_ap_fraction:  highest apoapsis allowed, as a fraction of the SOI radius
+//     min_encounter_pe: closest allowed approach to a moon, meters
 
-RUN true_anomaly.ks.
-RUN safe_dv.ks.
+PARAMETER max_ap_fraction IS 0.8, min_encounter_pe IS 10000.
 
-PARAMETER dv_cap.
-PARAMETER safe_periapsis.
-PARAMETER dv_step.
+RUNONCEPATH("safe_dv").
+RUNONCEPATH("execute_maneuver").
 
-PRINT "Preparing Oberth burn with cap: " + ROUND(dv_cap, 1) + " m/s".
+FUNCTION boost_main {
+  IF HASNODE {
+    PRINT "Remove existing maneuver nodes first.".
+    RETURN.
+  }
+  IF SHIP:AVAILABLETHRUST <= 0 {
+    PRINT "No active engines. Aborting.".
+    RETURN.
+  }
+  IF SHIP:ORBIT:ECCENTRICITY >= 1 {
+    PRINT "Already on an escape trajectory.".
+    RETURN.
+  }
 
-// Remove any existing maneuver nodes
-IF HASNODE {
-    REMOVE NEXTNODE.
-    PRINT "Removed existing maneuver node.".
-}
+  // Leave a little of the stage for steering losses.
+  LOCAL stage_dv IS STAGE:DELTAV:CURRENT * 0.98.
+  LOCAL max_ap_alt IS BODY:SOIRADIUS * max_ap_fraction - BODY:RADIUS.
+  LOCAL dv IS safe_boost_dv(stage_dv, max_ap_alt).
+  IF dv < 1 {
+    PRINT "Nothing to gain: apoapsis is already at the limit or the stage is empty.".
+    RETURN.
+  }
+  PRINT "Stage Δv " + ROUND(stage_dv) + " m/s; boost of " + ROUND(dv, 1) + " m/s at periapsis.".
 
-// Set up periapsis-centered burn
-SET node_time TO TIME:SECONDS + ETA:PERIAPSIS.
-SET burn_duration TO dv_cap / (SHIP:MAXTHRUST / SHIP:MASS).
-SET burn_start_time TO node_time - (burn_duration / 2).
+  LOCAL boost_node IS NODE(TIME:SECONDS + ETA:PERIAPSIS, 0, 0, dv).
+  ADD boost_node.
 
-// Warp to start
-IF burn_start_time - TIME:SECONDS > 30 {
-    PRINT "Warping to burn start...".
-    KUNIVERSE:TIMEWARP:WARPTO(burn_start_time - 20).
-    WAIT 1.
-    WAIT UNTIL kuniverse:timewarp:rate = 1.
-    WAIT 0.2. // Allow physics to stabilize
-}
-
-// PRINT "Waiting for burn start...".
-// WAIT UNTIL TIME:SECONDS >= burn_start_time.
-
-// Use actual ship state at burn start
-SET v_vec TO SHIP:VELOCITY:ORBIT.
-SET r_val TO SHIP:ALTITUDE + BODY:RADIUS.
-SET burn_vector TO SHIP:VELOCITY:ORBIT:NORMALIZED.
-
-// Estimate max safe burn
-SET max_dv TO compute_max_safe_dv(dv_cap, BODY:MU, r_val, v_vec, burn_vector, dv_step, safe_periapsis).
-PRINT "Max safe Oberth burn Δv: " + max_dv + " m/s".
-PRINT "Burn duration: " + ROUND(burn_duration, 1) + " seconds".
-
-// Create temporary maneuver node for alignment
-SET node_radial TO 0.
-SET node_normal TO 0.
-SET node_prograde TO max_dv.
-SET new_node TO NODE(node_time, node_radial, node_normal, node_prograde).
-ADD new_node.
-
-LOCK STEERING TO new_node:BURNVECTOR.
-// Wait until steering stabilizes
-SET steer_error TO 1.
-UNTIL steer_error < 0.1 {
-    SET steer_error TO VANG(SHIP:FACING:VECTOR, new_node:BURNVECTOR).
-    WAIT 0.1.
-}
-WAIT 0.5.
-
-// Execute burn manually
-LOCK THROTTLE TO 1.
-UNTIL STAGE:DELTAV:CURRENT <= 0 {
-    IF SHIP:PERIAPSIS < safe_periapsis {
-        PRINT "ABORT: periapsis dropped too low!".
-        LOCK THROTTLE TO 0.
-        BREAK.
+  // Try the next few periapsis passes for one without a dangerous encounter.
+  LOCAL first_time IS boost_node:TIME.
+  LOCAL tries IS 0.
+  UNTIL safe_encounter_ok(boost_node:ORBIT, min_encounter_pe) OR tries >= 5 {
+    SET boost_node:TIME TO boost_node:TIME + SHIP:ORBIT:PERIOD.
+    SET tries TO tries + 1.
+  }
+  // Still unsafe: go back to the first pass and shrink the burn until it is.
+  IF NOT safe_encounter_ok(boost_node:ORBIT, min_encounter_pe) {
+    SET boost_node:TIME TO first_time.
+    UNTIL safe_encounter_ok(boost_node:ORBIT, min_encounter_pe) OR boost_node:PROGRADE < 1 {
+      SET boost_node:PROGRADE TO boost_node:PROGRADE * 0.9.
     }
-    WAIT 0.1.
+  }
+  IF boost_node:PROGRADE < 1 {
+    REMOVE boost_node.
+    PRINT "No safe boost found.".
+    RETURN.
+  }
+
+  PRINT "Boost: " + ROUND(boost_node:PROGRADE, 1) + " m/s, apoapsis to " + ROUND(boost_node:ORBIT:APOAPSIS / 1000) + " km.".
+  execute_maneuver_node(boost_node).
+  PRINT "Boost complete. Pe " + ROUND(SHIP:ORBIT:PERIAPSIS / 1000, 1) + " km, Ap " + ROUND(SHIP:ORBIT:APOAPSIS / 1000) + " km.".
 }
-LOCK THROTTLE TO 0.
-PRINT "Oberth burn complete.".
-UNLOCK STEERING.
-REMOVE new_node.
+
+boost_main().

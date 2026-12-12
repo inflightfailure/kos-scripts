@@ -1,69 +1,79 @@
-// main_transfer.ks
+// main_transfer.ks - From a parking orbit to an interplanetary transfer, for a
+// craft with an optional chemical kick stage and low-thrust (ion) engines:
+//   1. boost_burn: if a high-thrust engine is active, spend that stage on one
+//      Oberth boost at periapsis (skipped when use_boost is FALSE).
+//   2. Stage until a low-thrust engine (vacuum Isp > 1000 s) is active.
+//   3. spiral_out: low-thrust spiral out of the planet's SOI.
+//   4. transfer_planner: Lambert transfer from solar orbit, flown at once.
+//      It asks you to pick a departure window.
+//
+// Usage:
+//   RUN main_transfer.                        // to Duna
+//   RUNPATH("main_transfer", "Eve").
+//   RUNPATH("main_transfer", "Duna", FALSE).  // ion engines only
 
-// --- Mission Overview ---
-// Uses high-thrust engine for Oberth burn if delta-v is sufficient,
-// then transitions to low-thrust spiral trajectory using ion engines.
+PARAMETER destination IS "Duna", use_boost IS TRUE.
 
-IF SAS {
-    SAS OFF.
-    PRINT "SAS disabled.".
-}
+LOCAL low_thrust_isp IS 1000.
 
-
-PRINT "Initializing interplanetary transfer...".
-
-// --- Constants ---
-SET SAFE_PERI TO 70000.
-SET MU TO BODY:MU.
-SET DV_STEP TO 1.0.
-
-// --- Detect Thrust Environment ---
-SET HIGH_THRUST_ENGINES TO LIST().
-SET LOW_THRUST_ENGINES TO LIST().
-
-FOR eng IN SHIP:ENGINES {
-  IF eng:ISP > 800 {
-    LOW_THRUST_ENGINES:ADD(eng).
-  } ELSE {
-    HIGH_THRUST_ENGINES:ADD(eng).
-  }
-}
-
-SET high_thrust TO HIGH_THRUST_ENGINES:LENGTH > 0.
-SET low_thrust TO LOW_THRUST_ENGINES:LENGTH > 0.
-
-SET BOOSTER_DV_LIMIT TO STAGE:DELTAV:CURRENT.
-
-IF high_thrust {
-  PRINT "High-thrust phase active. Executing Oberth maneuver...".
-  RUNPATH("boost_burn.ks", BOOSTER_DV_LIMIT, SAFE_PERI, DV_STEP).
-} ELSE {
-  PRINT "Skipping Oberth phase: no high-thrust engine available.".
-}
-
-// Stage until low-thrust engines are available
-WAIT 2.
-LOCAL low_thrust_ready IS FALSE.
-UNTIL low_thrust_ready {
-  SET low_thrust_ready TO FALSE.
+// === mt_engines_active ===
+// True if an engine of the given kind is lit: low_thrust TRUE means ion-like.
+FUNCTION mt_engines_active {
+  PARAMETER low_thrust.
   FOR eng IN SHIP:ENGINES {
-    IF eng:ISP > 800 {
-      SET low_thrust_ready TO TRUE.
+    IF eng:IGNITION AND NOT eng:FLAMEOUT AND (eng:ISPAT(0) > low_thrust_isp) = low_thrust {
+      RETURN TRUE.
     }
   }
-  IF NOT low_thrust_ready {
-    PRINT "Staging to activate low-thrust engines...".
-    STAGE.
-    WAIT 2.
-  }
+  RETURN FALSE.
 }
 
-PRINT "Low-thrust engines detected. Switching to spiral escape profile.".
-RUNPATH("spiral_out.ks").
+FUNCTION mt_main {
+  LOCAL dest IS BODY(destination).
+  IF NOT (SHIP:BODY:HASBODY AND dest:HASBODY AND SHIP:BODY:BODY = dest:BODY) {
+    PRINT "Start in orbit around a planet that orbits " + dest:BODY:NAME + ".".
+    RETURN.
+  }
+  IF SAS {
+    SAS OFF.
+  }
+  PRINT "Transfer to " + dest:NAME + " from " + SHIP:BODY:NAME + ".".
 
-// --- Compute and execute interplanetary transfer ---
-PRINT "Planning interplanetary burn to Duna...".
-RUN plan_duna_transfer.ks.
+  // 1. Chemical boost
+  IF use_boost AND mt_engines_active(FALSE) {
+    PRINT "High-thrust engine active: Oberth boost first.".
+    RUNPATH("boost_burn").
+  }
 
+  // 2. Stage until the ion engines are lit (at most three stages)
+  LOCAL stages IS 0.
+  UNTIL mt_engines_active(TRUE) OR stages >= 3 {
+    PRINT "Staging to reach the low-thrust engines...".
+    WAIT UNTIL STAGE:READY.
+    STAGE.
+    SET stages TO stages + 1.
+    WAIT 2.
+  }
+  IF NOT mt_engines_active(TRUE) {
+    PRINT "No low-thrust engine active after " + stages + " stages. Stopping.".
+    RETURN.
+  }
+  // Leftover chemical engines would fire with the ion engines; shut them down.
+  FOR eng IN SHIP:ENGINES {
+    IF eng:IGNITION AND eng:ISPAT(0) <= low_thrust_isp {
+      eng:SHUTDOWN().
+    }
+  }
 
-PRINT "Interplanetary transfer to Duna initiated.".
+  // 3. Spiral out
+  RUNPATH("spiral_out").
+  IF SHIP:BODY <> dest:BODY {
+    PRINT "Not in " + dest:BODY:NAME + " orbit after the spiral. Stopping.".
+    RETURN.
+  }
+
+  // 4. Transfer
+  RUNPATH("transfer_planner", destination, TRUE).
+}
+
+mt_main().

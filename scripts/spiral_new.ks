@@ -1,9 +1,8 @@
 // spiral_new.ks - Spiral out and execute interplanetary transfer
 
-RUN "capture_node.ks".
-RUN "true_anomaly.ks".
-RUN "execute_maneuver.ks".
-RUN "execute_burn.ks".
+RUNONCEPATH("capture_node").
+RUNONCEPATH("true_anomaly"). // used by the commented-out transfer steps below
+RUNONCEPATH("execute_maneuver").
 
 // --- 1. Capture both transfer node parameters ---
 WAIT UNTIL ALLNODES:LENGTH >= 2.
@@ -33,10 +32,9 @@ REMOVE tuning_node.
 // WAIT UNTIL TIME:SECONDS >= transfer_time - 30.
 
 // --- 2. Spiral out until near escape (target Ap near SOI) ---
-SET SOI_TARGET TO BODY:SOIRADIUS * 0.95.
 SET max_dv_per_burn TO 150. // Or your preferred value
 
-PRINT "Beginning spiral-out phase until Apoapsis > " + ROUND(SOI_TARGET/1000,1) + " km.".
+PRINT "Beginning spiral-out phase until eccentricity reaches 0.95.".
 
 UNTIL SHIP:ORBIT:eccentricity >= 0.95 {
     LOCAL node_time IS TIME:SECONDS + SHIP:ORBIT:ETA:PERIAPSIS.

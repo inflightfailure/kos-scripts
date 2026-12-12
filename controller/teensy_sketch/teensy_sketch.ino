@@ -75,10 +75,8 @@ void loop() {
     char incomingChar = Serial.read();
 
     if (incomingChar == '\n') {
-      String formatted = formatAltitude(serialBuffer);
-      lcdPrintLine(1, formatted);
       // Complete message received — update LCD line 1
-      lcdPrintLine(1, serialBuffer);
+      lcdPrintLine(1, formatAltitude(serialBuffer));
       serialBuffer = "";
     } else {
       serialBuffer += incomingChar;

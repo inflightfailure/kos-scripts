@@ -2,7 +2,9 @@ from tinydb import TinyDB, Query
 from pathlib import Path
 import time
 
-# Update these paths to match your KSP save structure
+# Paths are relative to the repo root: run this as
+#   python lore_generator/generate_crew_lore.py
+# scripts/ is the kOS Archive volume (Ships/Script is a symlink to it).
 SCRIPT_DIR = Path(".") / "scripts"
 CREW_FILE = SCRIPT_DIR / "crewlist.txt"
 LORE_FILE = SCRIPT_DIR / "crew_lore.txt"
@@ -37,23 +39,26 @@ def write_crew_lore(path: Path, crew_data):
 # --- WATCH LOOP ---
 
 def watch_for_crewlist():
+    """Write crew_lore.txt each time lore.ks rewrites crewlist.txt."""
     db = TinyDB(KERBAL_DB_PATH)
+    last_seen = None
 
     print(f"📡 Watching for {CREW_FILE} ...")
     try:
         while True:
             if CREW_FILE.exists():
-                print(f"📄 Found {CREW_FILE.name}, generating lore...")
-                try:
-                    crew_names = load_crew_names(CREW_FILE)
-                    crew_data = [(name, load_kerbal_profile(db, name)) for name in crew_names]
-                    write_crew_lore(LORE_FILE, crew_data)
-                except Exception as e:
-                    print(f"❌ Error: {e}")
-                print(f"🕓 Waiting for {CREW_FILE.name} to be deleted before next round...")
-                while CREW_FILE.exists():
-                    time.sleep(POLL_INTERVAL)
-                print(f"🗑️ {CREW_FILE.name} deleted. Ready to watch again.")
+                mtime = CREW_FILE.stat().st_mtime
+                # Answer a new crew list, or one whose lore was removed (lore.ks
+                # deletes crew_lore.txt before each request).
+                if mtime != last_seen or not LORE_FILE.exists():
+                    print(f"📄 {CREW_FILE.name} changed, generating lore...")
+                    try:
+                        crew_names = load_crew_names(CREW_FILE)
+                        crew_data = [(name, load_kerbal_profile(db, name)) for name in crew_names]
+                        write_crew_lore(LORE_FILE, crew_data)
+                    except Exception as e:
+                        print(f"❌ Error: {e}")
+                    last_seen = mtime
             time.sleep(POLL_INTERVAL)
     except KeyboardInterrupt:
         print("👋 Exiting watcher.")
