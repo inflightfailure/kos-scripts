@@ -4,6 +4,8 @@
 // Steering must already be locked to the node; execute_maneuver_node does that.
 //
 // burn_time_for(dv, thrust, isp): how long a burn of dv takes across stages.
+// burn_engine_info(): thrust, minimum thrust, exhaust velocity and ignitions of
+// the active engines.
 //
 // Real Fuels: with limited ignitions and ullage simulation on (RealSettings.cfg),
 // each engine start uses one of a fixed number of ignitions, and fails if the
@@ -135,6 +137,41 @@ FUNCTION burn_rcs_text {
     RETURN "no RCS".
   }
   RETURN "RCS " + ROUND(fuel[0]) + "/" + ROUND(fuel[1]) + " (" + ROUND(100 * fuel[0] / fuel[1]) + "%)".
+}
+
+// === burn_engine_info ===
+// LEXICON("thrust", "min_thrust", "ve", "ignitions") of the active engines:
+// total vacuum thrust and minimum thrust (kN), effective exhaust velocity (m/s)
+// and the fewest Real Fuels ignitions any of them has left (-1: unlimited).
+FUNCTION burn_engine_info {
+  LOCAL thrust IS 0.
+  LOCAL min_thrust IS 0.
+  LOCAL flow IS 0.
+  LOCAL ign IS -1.
+  FOR en IN SHIP:ENGINES {
+    IF en:AVAILABLETHRUST > 0 {
+      LOCAL t IS en:AVAILABLETHRUST.
+      SET thrust TO thrust + t.
+      LOCAL m IS en:MINTHROTTLE.
+      IF en:THROTTLELOCK {
+        SET m TO 1.
+      }
+      SET min_thrust TO min_thrust + t * MAX(m, 0.01).
+      LOCAL isp IS en:ISPAT(0).
+      IF isp > 0 {
+        SET flow TO flow + t / isp.
+      }
+      LOCAL left IS en:IGNITIONS.
+      IF left >= 0 AND (ign < 0 OR left < ign) {
+        SET ign TO left.
+      }
+    }
+  }
+  LOCAL ve IS 0.
+  IF flow > 0 {
+    SET ve TO thrust / flow * CONSTANT:G0.
+  }
+  RETURN LEXICON("thrust", thrust, "min_thrust", min_thrust, "ve", ve, "ignitions", ign).
 }
 
 // === burn_wait_settled ===

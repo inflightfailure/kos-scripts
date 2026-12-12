@@ -326,39 +326,6 @@ FUNCTION la_dv_estimate {
   RETURN deorbit + 1.2 * v_p + 120.
 }
 
-// === la_engine_info ===
-// LEXICON("thrust", "min_thrust", "ve", "ignitions") of the active engines.
-FUNCTION la_engine_info {
-  LOCAL thrust IS 0.
-  LOCAL min_thrust IS 0.
-  LOCAL flow IS 0.
-  LOCAL ign IS -1.
-  FOR en IN SHIP:ENGINES {
-    IF en:AVAILABLETHRUST > 0 {
-      LOCAL t IS en:AVAILABLETHRUST.
-      SET thrust TO thrust + t.
-      LOCAL m IS en:MINTHROTTLE.
-      IF en:THROTTLELOCK {
-        SET m TO 1.
-      }
-      SET min_thrust TO min_thrust + t * MAX(m, 0.01).
-      LOCAL isp IS en:ISPAT(0).
-      IF isp > 0 {
-        SET flow TO flow + t / isp.
-      }
-      LOCAL left IS en:IGNITIONS.
-      IF left >= 0 AND (ign < 0 OR left < ign) {
-        SET ign TO left.
-      }
-    }
-  }
-  LOCAL ve IS 0.
-  IF flow > 0 {
-    SET ve TO thrust / flow * CONSTANT:G0.
-  }
-  RETURN LEXICON("thrust", thrust, "min_thrust", min_thrust, "ve", ve, "ignitions", ign).
-}
-
 // === la_set_warp ===
 // Physics warp level (0 = off, 1 = 2x, 2 = 3x).
 FUNCTION la_set_warp {
@@ -468,7 +435,7 @@ FUNCTION la_descend {
         IF st["terminal"] AND NOT said_gate {
           SET said_gate TO TRUE.
           flog("Over the site, " + ROUND(h) + " m up: about "
-            + ROUND(la_engine_info()["ve"] * LN(SHIP:MASS / SHIP:DRYMASS)) + " m/s left (" + burn_rcs_text() + ").").
+            + ROUND(burn_engine_info()["ve"] * LN(SHIP:MASS / SHIP:DRYMASS)) + " m/s left (" + burn_rcs_text() + ").").
         }
         PRINT "Site " + ROUND(d) + " m away, " + ROUND(h) + " m below. Speed "
           + ROUND(v_h:MAG, 1) + " across, " + ROUND(VDOT(vel, upv), 1) + " up.     " AT (0, TERMINAL:HEIGHT - 3).
@@ -526,7 +493,7 @@ IF ok AND NOT resume AND (SHIP:STATUS <> "ORBITING" OR SHIP:ORBIT:ECCENTRICITY >
   SET ok TO FALSE.
 }
 
-LOCAL eng_info IS la_engine_info().
+LOCAL eng_info IS burn_engine_info().
 LOCAL pe_alt IS 0.
 LOCAL need_pc IS FALSE.
 IF ok {

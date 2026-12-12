@@ -129,3 +129,17 @@ Land where the vessel can collect the most science it doesn't have yet. Mun firs
 - [ ] Munar Observatory: about 1,300 m/s left in its last stage (Kerbin orbit,
   2026-12-11); the trip needs about 1,900 (transfer 860, capture 300, landing 720)
 
+## 11. Brachistochrone (flip-and-burn) transfers — OPEN
+
+`scripts/brachistochrone.ks` (2026-12-12): constant-acceleration transfer for torch drives,
+flip halfway, stop outside the target, burn into a circular orbit. Guidance tuned in
+`tests/test_brachistochrone.py`; delta-v table in the README.
+
+- [ ] Build a test ship: Kerbstein "Rocinante" (KSPI, 15,000 kN, Isp 500,000 s fully
+  upgraded) or Frisbee antimatter (Far Future, 4,000 kN, 2,500,000 s)
+- [ ] Fly it to the Mun from low Kerbin orbit (quicksave first). Check the log: flip
+  allowance against the time the flip took, the stop distance, the final orbit
+- [ ] Check KSPI thrust warp: the log says whether on-rails warp kept thrusting or fell
+  back to physics warp. If KSP won't warp on rails under thrust at all, look at how KSPI
+  expects thrust warp to be started
+- [ ] Fly it to Duna near closest approach

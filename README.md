@@ -47,7 +47,7 @@ Libraries (load with `RUNONCEPATH`, they only define functions):
 | Script | Provides |
 |--------|----------|
 | `execute_maneuver.ks` | `execute_maneuver_node(node)`: align, warp to the burn, start it so half the delta-v is done at the node (counting the stages it needs), burn, remove the node. |
-| `execute_burn.ks` | `execute_burn(node, last_stage)`: the burn itself, with physics warp for long burns, staging as stages run out of fuel (down to `last_stage`) and throttle-down at the end. `burn_time_for(dv, thrust, isp)`: burn time across stages, from stock KSP's stage delta-v. Real Fuels engines: checks ignitions left and settles propellant with RCS before each ignition (`burn_*` helpers). |
+| `execute_burn.ks` | `execute_burn(node, last_stage)`: the burn itself, with physics warp for long burns, staging as stages run out of fuel (down to `last_stage`) and throttle-down at the end. `burn_time_for(dv, thrust, isp)`: burn time across stages, from stock KSP's stage delta-v. `burn_engine_info()`: thrust, minimum thrust, exhaust velocity and ignitions left of the active engines. Real Fuels engines: checks ignitions left and settles propellant with RCS before each ignition (`burn_*` helpers). |
 | `orbit_lib.ks` | `orbit_rel_pos(obj, ut, body)`: predicted position relative to a body. `orbit_node_from_vector(ut, dv_vector)`, `orbit_apsis_node("ap"/"pe", alt)` and `orbit_circularize_node("ap"/"pe")`. Each adds the node and returns it. |
 | `lambert.ks` | `lambert_solve(r1, r2, tof, mu, h_ref)`: velocities for the orbit from r1 to r2 in `tof` seconds (single revolution). `lambert_scan` and `lambert_refine`: grid search and pattern search over departure and flight times for a cost function you pass as a delegate (used by `rendezvous` and `transfer_planner`). |
 | `safe_dv.ks` | `safe_boost_dv(dv_cap, max_ap_alt)` and `safe_encounter_ok(orbit, min_pe)` (is the next moon/planet encounter clear of the surface and atmosphere?). |
@@ -75,6 +75,7 @@ they use assume those nodes get flown.
 | `land_at.ks` | `RUNPATH("land_at").` or `RUNPATH("land_at", lat, lng).` | From a low circular orbit around an airless body: precision powered landing at the site in `landing_target.ks` (or the latitude and longitude given). Plane change if the orbit passes more than 2.5 km from the site, a deorbit burn that puts periapsis where braking should start, then one braking burn to touchdown. See Precision landing. |
 | `science_run.ks` | `RUN science_run.` or `RUNPATH("science_run", TRUE).` | Run every stock or DMagic experiment that works here and holds no data, and log what each found. `TRUE` also transmits. EVA reports and surface samples need a kerbal. |
 | `science_landing.ks` | `RUN science_landing.` (Mun) or `RUNPATH("science_landing", "Minmus").` | From a parking orbit around the parent planet: plan the transfer and check the delta-v for the whole trip before burning, fly it, fix the approach periapsis if needed, capture into a circular orbit, `land_at`, `science_run`. Run it again to resume after an interruption. |
+| `brachistochrone.ks` | `RUNPATH("brachistochrone", "Duna").` or `RUNPATH("brachistochrone", "Duna", 0.3).` | Flip-and-burn transfer for a torch drive: thrust straight at the body at 1 g (or the acceleration given), flip halfway, brake to a stop just outside it, burn into a circular orbit. Optional orbit altitude, and `FALSE` as a fourth argument to skip thrust warp. See Brachistochrone transfers. |
 | `eve_constellation.ks` | `RUN eve_constellation.` | Release satellites one per `STAGE` into evenly spaced slots of one circular orbit (default 3 at 1000 km), using resonant phasing orbits. The kOS CPU must be on the carrier. |
 
 `rendezvous`, `dock`, `transfer_planner`, `boost_burn`, `spiral_out`, `main_transfer`,
@@ -82,7 +83,8 @@ they use assume those nodes get flown.
 and haven't been flown yet; `capture`, `ap-pe` and `circularize` were reworked on top of
 `orbit_lib` at the same time. The Lambert solver and the ejection geometry were checked
 numerically against a simulated two-body orbit; the rest needs in-game testing.
-`science_run` and `science_landing` (December 2026) haven't been flown yet. `land_at`
+`science_run`, `science_landing` and `brachistochrone` (December 2026) haven't been flown
+yet; `brachistochrone`'s guidance was tuned in a simulation (see Testing). `land_at`
 flew once (2026-12-11): it landed on the site but used up all its propellant and RCS
 hydrazine on the way down; the causes are fixed and the fixed version hasn't flown yet.
 
@@ -168,11 +170,82 @@ after the deorbit burn, running it again picks up the descent.
    was, so steering doesn't burn the hydrazine; the log reports RCS propellant at the
    start of braking, at the 50 m gate and on landing.
 
+## Brachistochrone transfers
+
+A brachistochrone ("flip-and-burn") trajectory thrusts the whole way: accelerate
+straight at the target, flip halfway, decelerate at the same rate and arrive at rest.
+Over a distance d at acceleration a it takes delta-v 2√(da) and time 2√(d/a), with a
+peak speed of √(da) at the flip
+([calculator](https://superglobalcalculator.com/calculators/physics/brachistochrone-trajectory/)).
+Gravity and the planets' motion barely matter at these speeds; the delta-v is far beyond
+any chemical rocket.
+
+Delta-v and time at the closest approach (Mun: its orbit, 11.3-12.7 Mm away; Duna: 6.1 Gm,
+up to 35 Gm at the far side of the Sun; Laythe: Jool's distance, 52-86 Gm). A Kerbin day
+is 6 hours.
+
+| Trip | 0.1 g | 0.3 g | 1 g | 3 g |
+|------|-------|-------|-----|-----|
+| Kerbin → Mun | 6.7 km/s, 1.9 h | 11.5 km/s, 1.1 h | 21 km/s, 36 min | 37 km/s, 21 min |
+| Kerbin → Duna | 154 km/s, 44 h | 267 km/s, 25 h | 488 km/s, 14 h | 845 km/s, 8 h |
+| Kerbin → Laythe | 451 km/s, 21 days | 780 km/s, 12 days | 1,425 km/s, 40 h | 2,467 km/s, 23 h |
+
+At the typical distance (the semi-major axes' difference: 12 Mm, 7.1 Gm, 55 Gm) it's about
+3% more for the Mun, 8% for Duna and 3% for Laythe. For comparison, a Hohmann transfer
+from Kerbin to Duna is about 1.7 km/s between the planets' orbits.
+
+What that means for the ship, at 1 g and typical distances. Mass ratio is wet mass over
+dry mass; 1 g needs 9.8 kN of thrust per tonne.
+
+| Engine | Isp (s) | Thrust (kN) | Mun | Duna | Laythe |
+|--------|---------|-------------|-----|------|--------|
+| LV-601 (Real Fuels chemical) | 344 | 583 | 621 | impossible | impossible |
+| WB-9 "Hypernova" (torch mode) | 15,000 | 10,000 | 1.16 | 36 | 22,000 |
+| JR-45 "Fresnel" mirror fusion | 63,200 | 75 | 1.04 | 2.35 | 10.7 |
+| "Rocinante" Kerbstein drive (KSPI) | 500,000 | 15,000 | 1.00 | 1.11 | 1.35 |
+| A-834M "Frisbee" antimatter | 2,500,000 | 4,000 | 1.00 | 1.02 | 1.06 |
+
+So the Mun takes a fusion torch, and Duna and beyond take the Kerbstein drive or
+antimatter. The Kerbstein's figures are with all its KSPI upgrades; it starts at Isp 65,000 s
+and 4,915 kN.
+
+`brachistochrone.ks` flies it with a velocity field, like `land_at`. The desired velocity
+points at the target at the speed from which braking at 90% of the acceleration (less
+the target's gravity on the way in) stops the ship at the chosen orbit radius. Far out,
+that speed is much higher than the ship's, so it accelerates flat out. It flips where it
+meets that curve and follows it down. The curve allows for the flip time, measured
+from the first turn to the burn direction and logged afterwards. Gravity from the
+departure and arrival bodies is cancelled as KSP's patched conics apply it, and the
+target's motion is tracked the whole way. At the end it burns east into a circular orbit
+at the radius where it stopped.
+
+- **Before starting** it checks the delta-v (the brachistochrone estimate, plus escape,
+  the velocity difference and the final orbit's speed), that the acceleration is at least
+  1.5 times the local gravity, that the straight line stays 10 Sun radii from the Sun,
+  and that the engines have an ignition left. From a low orbit it waits until the target
+  is above the horizon, so the line doesn't go through the planet.
+- **Stop altitude:** by default high enough that the body's gravity there is under a third
+  of the acceleration, and above the atmosphere (Mun 40 km, Duna 64 km, Laythe 275 km at
+  1 g). Use `ap-pe` or `circularize` to fine-tune the orbit afterwards.
+- **One ignition:** the throttle drops to its minimum during the flip, never to zero, so
+  the whole trip is one Real Fuels ignition.
+- **Time warp:** Duna at 1 g is 14 hours of game time, 3.5 hours at 4x physics warp. KSP
+  Interstellar engines (the Kerbstein drive, Daedalus and others) keep thrusting in on-rails
+  warp with SAS on ("thrust warp"). On the long legs the script holds the heading with SAS,
+  warps on rails as fast as leaves 30 real seconds before the flip or the end, and drops
+  out to re-aim if the direction drifts by 3°. If the ship's speed doesn't change as it
+  should, or KSP won't warp, it logs that and uses 4x physics warp instead. Far Future
+  engines don't thrust in warp (that needs the PersistentThrust mod).
+- **Not handled:** moons or planets in the way, and passing the Sun. Pick a time when the
+  target is on the same side of the Sun.
+
 ## Testing
 
 There's no offline kOS interpreter, so the scripts are tested by flying them. The math
 can be checked offline: `tests/kos_ports.py` holds Python ports of `true_anomaly.ks`,
-`lambert.ks` (solver and refine search), `burn_time_for` in `execute_burn.ks`, the ejection geometry in `transfer_planner.ks` and the descent guidance in `land_at.ks`, written line for line
+`lambert.ks` (solver and refine search), `burn_time_for` in `execute_burn.ks`, the ejection
+geometry in `transfer_planner.ks`, the descent guidance in `land_at.ks` and the transfer
+guidance in `brachistochrone.ks`, written line for line
 with kOS's degree-based trig, and the tests check them against an independent orbit
 propagator.
 
@@ -186,6 +259,14 @@ venv/bin/python -m pytest tests
 loop, low thrust, minimum throttle, a ridge on the approach and the first flight's
 256 km orbit, plus 20 random approaches (turn rates 6-15°/s), and checks each case lands
 within 10 m at under 2.5 m/s. Below about 5°/s the guidance can't keep up.
+
+`tests/test_brachistochrone.py` flies `brachistochrone`'s guidance (ported as `bc_*`) with
+patched-conic gravity and the bodies on circular orbits, from a 100 km Kerbin orbit to
+the Mun (also at 1°/s turning, and at 0.3 g from 3,000 km), Duna and Laythe with a 15,000 kN
+torch ship, holding the heading on the long legs as thrust warp would. Each must end in a
+circular orbit within 20 km of the planned radius, within 25% of the straight-line
+delta-v and 30% of its time. Simulated whole trips at 1 g from low Kerbin orbit: Mun
+23.9 km/s in 45 min, Duna 538 km/s in 16 h, Laythe 1,449 km/s in 43 h.
 
 `tests/test_science_planner.py` covers the science planner's save parsing, biome ranking and
 site choice with made-up data.

@@ -10,6 +10,9 @@ When you change one of these .ks functions, change its port the same way:
   burn_time_for                                scripts/execute_burn.ks
   la_braking_decel, la_guidance, la_steer,     scripts/land_at.ks
   la_throttle
+  bc_brake_speed, bc_thrust_vector,            scripts/brachistochrone.ks
+  bc_guidance, bc_throttle, bc_time_to_flip,
+  bc_estimate, bc_circ_guidance
 
 The vectors are numpy arrays. kOS's VCRS is left-handed (KSP's frame); the
 tests run with both handednesses where it matters.
@@ -348,3 +351,110 @@ def propagate(r, v, mu, duration, steps):
         r = r + h / 6 * (k1r + 2 * k2r + 2 * k3r + k4r)
         v = v + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
     return r, v
+
+
+# === brachistochrone.ks ===
+BC_K_B = 0.9      # braking at this fraction of the acceleration limit
+BC_TAU = 5.0      # s, velocity-error time constant
+BC_ALIGN = 20.0   # degrees off the thrust direction before throttling down
+BC_ALIGN_CIRC = 20.0  # the same while circularizing
+G0 = 9.80665
+
+
+def DOT(a, b):
+    return float(np.dot(a, b))
+
+
+def bc_brake_speed(d_go, d_lead, a_b, mu, r_stop, d):
+    """Closing speed from which braking at a_b stops d_go further on (at
+    r_stop from the target's centre), after d_lead metres allowed for the
+    flip, while the target's gravity (mu) pulls the ship in from d."""
+    pull = mu * (1 / r_stop - 1 / max(d, r_stop))
+    return math.sqrt(max(0.0, 2 * a_b * max(0.0, d_go - d_lead) - 2 * pull))
+
+
+def bc_thrust_vector(f, g, a_lim):
+    """Thrust acceleration giving the ship acceleration f against relative
+    gravity g, at most a_lim: gravity is cancelled first and f scaled to fit."""
+    want = f - g
+    if MAG(want) <= a_lim:
+        return want
+    ff = DOT(f, f)
+    fg = DOT(f, g)
+    disc = fg * fg - ff * (DOT(g, g) - a_lim * a_lim)
+    if ff < 1e-12 or disc < 0:
+        return NORMALIZED(want) * a_lim
+    k = (fg + math.sqrt(disc)) / ff
+    if k < 0:
+        return NORMALIZED(want) * a_lim
+    return k * f - g
+
+
+def bc_guidance(x, u, g_rel, a_lim, r_stop, mu, t_turn, st):
+    """Thrust acceleration vector. x, u: ship position and velocity relative
+    to the target; g_rel: gravity on the ship minus gravity on the target;
+    mu: the target's gravitational parameter.
+    t_turn: seconds the flip takes. Before the flip the braking curve allows
+    for flying t_turn seconds at the current speed; after it, that allowance
+    shrinks with the square of the speed, so the curve doesn't jump.
+    st: dict with "flipped" (latched), "d_go", "s", "v_s" written back."""
+    d = MAG(x)
+    xh = x / d
+    d_go = max(0.0, d - r_stop)
+    s = -DOT(u, xh)
+    a_b = BC_K_B * a_lim
+    s_pos = max(0.0, s)
+    d_lead = s_pos * t_turn
+    if st["flipped"]:
+        d_lead = t_turn * s_pos * min(1.0, s_pos / st["s_flip"])
+    v_s = bc_brake_speed(d_go, d_lead, a_b, mu, r_stop, d)
+    v_des = -xh * v_s
+    ff = xh * a_b * min(1.0, max(0.0, s) / max(v_s, 1.0))
+    f = (v_des - u) / BC_TAU + ff
+    thrust = bc_thrust_vector(f, g_rel, a_lim)
+    if not st["flipped"] and DOT(thrust, xh) > 0 and s > 0.5 * v_s:
+        st["flipped"] = True
+        st["s_flip"] = max(s, 1.0)
+    st["d_go"] = d_go
+    st["s"] = s
+    st["v_s"] = v_s
+    return thrust
+
+
+def bc_throttle(face_v, thrust, a_full, min_thr, align):
+    """Throttle for thrust acceleration vector thrust; a_full is the
+    acceleration at full throttle. Minimum throttle while more than align
+    degrees off."""
+    if MAG(thrust) < 1e-6 or VANG(face_v, thrust) > align:
+        return min_thr
+    return min(1.0, max(min_thr, DOT(face_v, thrust) / a_full))
+
+
+def bc_time_to_flip(d_go, s, a, a_b):
+    """Seconds of full acceleration a until closing speed s meets the braking
+    curve sqrt(2 a_b d_go)."""
+    qa = a * (a + a_b)
+    qb = 2 * s * (a + a_b)
+    qc = s * s - 2 * a_b * d_go
+    if qc >= 0:
+        return 0.0
+    return (-qb + math.sqrt(qb * qb - 4 * qa * qc)) / (2 * qa)
+
+
+def bc_estimate(dist, a):
+    """LIST(delta-v, time, peak speed) for a rest-to-rest trip of dist with
+    acceleration a and braking at BC_K_B * a."""
+    v_peak = math.sqrt(2 * BC_K_B * a * dist / (1 + BC_K_B))
+    return [2 * v_peak, v_peak / a + v_peak / (BC_K_B * a), v_peak]
+
+
+
+def bc_circ_guidance(x, u, g_rel, a_lim, mu, east):
+    """Thrust acceleration vector from near rest to a circular orbit heading
+    east at the current radius, and the velocity error left (m/s)."""
+    r = MAG(x)
+    rh = x / r
+    v_des = east * math.sqrt(mu / r)
+    u_t = MAG(VXCL(rh, u))
+    f = (v_des - u) / BC_TAU - rh * (u_t * u_t / r)
+    return bc_thrust_vector(f, g_rel, a_lim), MAG(v_des - u)
