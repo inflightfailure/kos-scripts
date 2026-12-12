@@ -1,3 +1,9 @@
+> **This project has moved to GitLab:**
+> <https://gitlab.com/nblivingston-projects/space-games/ksp/kos-scripts>
+>
+> It is no longer updated here. This repository is archived as it was on 2026-12-12
+> (commit 05f78c4).
+
 # kos-scripts
 
 Scripts to automate Kerbal Space Program with the [kOS](https://ksp-kos.github.io/KOS/) mod,
