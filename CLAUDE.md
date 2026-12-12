@@ -22,6 +22,7 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
 - tests/           pytest: Python ports of the kOS math (kos_ports.py) + checks
 - cadquery/, fritzing/, fonts/  Display enclosure CAD and wiring
 - README.md documents each script and says which haven't been flown yet.
+- TODO.md holds open items; after editing it, sync it to Vikunja (see the global CLAUDE.md).
 - Gitignored third-party scripts in scripts/ (KSLib, KSPTOT LVD): don't edit them.
 
 ## Conventions

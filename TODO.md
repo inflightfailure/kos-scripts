@@ -1,0 +1,75 @@
+# TODO
+
+Open items from the December 2026 review (README and CLAUDE.md describe the current state).
+
+## 1. Flight-test the rewritten scripts — OPEN
+
+Rewritten or reworked in December 2026 and not yet flown. Quicksave the starting
+situation first; each run's decisions are in `scripts/logs/<ship name>.log`.
+Roughly from fewest moving parts to most:
+
+- [ ] `capture`, `ap-pe`, `circularize` (now built on `orbit_lib`; `capture` changed behavior:
+  periapsis node to an apoapsis at half the SOI radius, refuses atmospheric periapsis)
+- [ ] `transfer_planner` without `TRUE`: check the node in map view before flying it
+- [ ] `rendezvous` with a target ~20 km away
+- [ ] `dock` (needs RCS)
+- [ ] `landksc` (needs the Trajectories mod with node prediction on)
+- [ ] `boost_burn`, then `spiral_out`, then `main_transfer`
+- [ ] `eve_constellation` (kOS CPU on the carrier)
+- [ ] `flightlog`: logs land in `scripts/logs/`, and on the local disk without a connection home
+
+## 2. Hardware display: kRPC — OPEN
+
+The kRPC mod isn't installed in GameData, so `controller/krpc_relay.py` can't connect.
+
+- [ ] Reinstall the kRPC mod, and pin the Python `krpc` client to its version
+  (the venv has 0.8.0; the old venv had 0.5.4), or mark the display as on hold in the README
+
+## 3. Lore generator — OPEN
+
+- [ ] Make one real request: the venv now has openai 3.67 (was 1.82)
+- [ ] Replace the default models (`gpt-4`, `gpt-4o`) with a current, cheaper one
+- [ ] Add a cooldown or cache keyed on crew and situation, so repeated triggers don't each
+  call OpenAI
+
+## 4. Boot script — IDEA
+
+- [ ] A script in `scripts/boot/` that copies the libraries a craft needs to its local
+  volume, so programs run without a connection home
+
+## 5. Separate third-party scripts — IDEA
+
+- [ ] Move the gitignored KSLib and KSPTOT LVD scripts to `scripts/vendor/`, and update
+  `.gitignore` and the README
+
+## 6. Remove dead code in transfer_planner — OPEN
+
+- [ ] `tp_place_ejection`: the `sense` factor is always +1 (applying kOS's VCRS twice cancels
+  its handedness), so remove it and the comment saying it matters. The ejection test in
+  `tests/test_ejection.py` covers the change.
+
+## 7. kOS language-server check tool — OPEN
+
+VS Code's kOS diagnostics go stale when files change from the shell. A script that runs
+the extension's server directly (`node ~/.vscode/extensions/johnchabot.kos-vscode-*/server/dist/server.js --stdio`,
+send `initialize` and `didOpen` per file, collect `publishDiagnostics`) checks files on
+demand; a throwaway version was used in December 2026.
+
+- [ ] Add it as `tools/check_kos.py`
+- [ ] Make it resolve `RUNONCEPATH` so library functions stop showing as "may not exist"
+  (probably a server setting for the script root)
+- [ ] Document it in CLAUDE.md's Testing section
+
+## 8. transfer_planner: absurd Mun transfer costs — OPEN
+
+From "Munar Observatory", 80 km circular Kerbin orbit, `RUNPATH("transfer_planner", "Mun")`
+offered only 6,822–11,086 m/s transfers, all at the shortest flight time scanned
+(0.7 d = 0.6 × Hohmann). The real cost is about 860 m/s. The Python port of
+`lambert_solve` finds 860 m/s on the same geometry (same grid, 0.11° inclination), so the
+solver is fine and the inputs from kOS are suspect: `POSITIONAT`/`VELOCITYAT` of the ship
+and the Mun in direct mode, perhaps KSP's rotating frame below ~100 km.
+
+- [ ] In game, log `tp_evaluate`'s r1, v_dep and r2 for one point against
+  `SHIP:POSITION - BODY:POSITION`, `SHIP:VELOCITY:ORBIT` and the Mun's current position
+- [ ] Fix, then check a Mun transfer from 80 km and from above 100 km
+- [ ] Check whether interplanetary (ejection mode) is affected
