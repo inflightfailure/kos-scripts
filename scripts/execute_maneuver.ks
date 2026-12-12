@@ -3,6 +3,7 @@
 // Burn time comes from the Tsiolkovsky equation so the burn is centred on the node.
 
 RUNONCEPATH("execute_burn").
+RUNONCEPATH("flightlog").
 
 DECLARE FUNCTION execute_maneuver_node {
   PARAMETER nicenode.
@@ -11,7 +12,7 @@ DECLARE FUNCTION execute_maneuver_node {
 
   IF SAS {
     SAS OFF.
-    PRINT "SAS disabled.".
+    flog("SAS disabled.").
   }
 
   // Thrust and thrust-weighted Isp of the engines that can fire now.
@@ -24,16 +25,16 @@ DECLARE FUNCTION execute_maneuver_node {
     }
   }
   IF total_thrust <= 0 {
-    PRINT "No active engines: stage or activate an engine, then run again.".
+    flog("No active engines: stage or activate an engine, then run again.").
     RETURN.
   }
   LOCAL isp IS isp_weighted / total_thrust.
 
   // Point to maneuver node direction
   LOCK STEERING TO nicenode:BURNVECTOR.
-  PRINT "Locking steering to maneuver node.".
+  flog("Locking steering to maneuver node.").
   WAIT UNTIL VANG(SHIP:FACING:VECTOR, nicenode:BURNVECTOR) < 1.
-  PRINT "Ship aligned with maneuver node.".
+  flog("Ship aligned with maneuver node.").
 
   // Burn time from the rocket equation, using the average mass during the burn.
   LOCAL delta_v IS nicenode:DELTAV:MAG.
@@ -54,11 +55,11 @@ DECLARE FUNCTION execute_maneuver_node {
   }
 
   WAIT UNTIL burn_start_time - TIME:SECONDS <= 1.
-  PRINT "Burning for " + ROUND(burn_time, 1) + " seconds.".
+  flog("Burning for " + ROUND(burn_time, 1) + " seconds.").
 
   execute_burn(nicenode).
 
   UNLOCK STEERING.
   REMOVE nicenode.
-  PRINT "Maneuver complete.".
+  flog("Maneuver complete.").
 }

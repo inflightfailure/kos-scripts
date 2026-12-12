@@ -19,6 +19,7 @@
 PARAMETER deorbit_pe IS 30000, drop_stage IS FALSE.
 
 RUNONCEPATH("execute_maneuver").
+RUNONCEPATH("flightlog").
 
 LOCAL ksc IS LATLNG(-0.0972, -74.5577).
 
@@ -60,8 +61,8 @@ FUNCTION land_plan_deorbit {
   land_set_deorbit_pe(nd).
   IF land_lng_error() = 999 {
     REMOVE nd.
-    PRINT "Trajectories shows no impact for the deorbit node: turn on its".
-    PRINT "maneuver-node prediction, then run again.".
+    flog("Trajectories shows no impact for the deorbit node: turn on its").
+    flog("maneuver-node prediction, then run again.").
     RETURN FALSE.
   }
 
@@ -88,7 +89,7 @@ FUNCTION land_plan_deorbit {
   }
   IF NOT found {
     REMOVE nd.
-    PRINT "Could not find a deorbit time that reaches the KSC.".
+    flog("Could not find a deorbit time that reaches the KSC.").
     RETURN FALSE.
   }
   FROM { LOCAL k IS 0. } UNTIL k >= 10 STEP { SET k TO k + 1. } DO {
@@ -128,14 +129,14 @@ FUNCTION land_trim {
   }
   UNLOCK THROTTLE.
   SET SHIP:CONTROL:PILOTMAINTHROTTLE TO 0.
-  PRINT "Trim done: impact " + ROUND(err, 2) + "° from the KSC.".
+  flog("Trim done: impact " + ROUND(err, 2) + "° from the KSC.").
 }
 
 // === land_powered ===
 // Suicide burn, then a gentle touchdown.
 FUNCTION land_powered {
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No parachutes and no engine: staging once.".
+    flog("No parachutes and no engine: staging once.").
     WAIT UNTIL STAGE:READY.
     STAGE.
     WAIT 1.
@@ -177,19 +178,19 @@ FUNCTION land_powered {
 // === land_main ===
 FUNCTION land_main {
   IF NOT ADDONS:TR:AVAILABLE {
-    PRINT "Trajectories mod not found.".
+    flog("Trajectories mod not found.").
     RETURN.
   }
   IF BODY:NAME <> "Kerbin" OR SHIP:ORBIT:PERIAPSIS < BODY:ATM:HEIGHT {
-    PRINT "Start from a stable Kerbin orbit.".
+    flog("Start from a stable Kerbin orbit.").
     RETURN.
   }
   IF SHIP:ORBIT:INCLINATION > 10 {
-    PRINT "Orbit inclination " + ROUND(SHIP:ORBIT:INCLINATION, 1) + "°: needs a near-equatorial prograde orbit.".
+    flog("Orbit inclination " + ROUND(SHIP:ORBIT:INCLINATION, 1) + "°: needs a near-equatorial prograde orbit.").
     RETURN.
   }
   IF HASNODE {
-    PRINT "Remove existing maneuver nodes first.".
+    flog("Remove existing maneuver nodes first.").
     RETURN.
   }
   IF SAS {
@@ -197,17 +198,17 @@ FUNCTION land_main {
   }
   SET ADDONS:TR:RETROGRADE TO TRUE. // predict drag for a heat-shield-first entry
 
-  PRINT "Planning the deorbit burn...".
+  flog("Planning the deorbit burn...").
   IF NOT land_plan_deorbit() {
     RETURN.
   }
-  PRINT "Deorbit: " + ROUND(NEXTNODE:DELTAV:MAG, 1) + " m/s in " + ROUND(NEXTNODE:ETA) + " s.".
+  flog("Deorbit: " + ROUND(NEXTNODE:DELTAV:MAG, 1) + " m/s in " + ROUND(NEXTNODE:ETA) + " s.").
   execute_maneuver_node(NEXTNODE).
 
-  PRINT "Trimming the landing point...".
+  flog("Trimming the landing point...").
   land_trim().
   IF drop_stage {
-    PRINT "Staging before entry.".
+    flog("Staging before entry.").
     WAIT UNTIL STAGE:READY.
     STAGE.
     WAIT 1.
@@ -215,10 +216,10 @@ FUNCTION land_main {
 
   LOCK STEERING TO SRFRETROGRADE.
   WAIT UNTIL SHIP:ALTITUDE < BODY:ATM:HEIGHT.
-  PRINT "Entry.".
+  flog("Entry.").
 
   IF SHIP:MODULESNAMED("ModuleParachute"):LENGTH > 0 {
-    PRINT "Parachutes will open when safe.".
+    flog("Parachutes will open when safe.").
     WHEN NOT CHUTESSAFE THEN {
       CHUTESSAFE ON.
       RETURN NOT CHUTES.
@@ -227,12 +228,13 @@ FUNCTION land_main {
     UNLOCK STEERING. // let the chutes hang the craft
     WAIT UNTIL SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED".
   } ELSE {
-    PRINT "No parachutes: powered landing.".
+    flog("No parachutes: powered landing.").
     land_powered().
   }
 
   UNLOCK STEERING.
-  PRINT SHIP:STATUS + " " + ROUND(ksc:DISTANCE / 1000, 2) + " km from the KSC.".
+  flog(SHIP:STATUS + " " + ROUND(ksc:DISTANCE / 1000, 2) + " km from the KSC.").
 }
 
+flog_start("landksc").
 land_main().

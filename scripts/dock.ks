@@ -16,6 +16,8 @@
 
 PARAMETER standoff IS 30, max_speed IS 1.
 
+RUNONCEPATH("flightlog").
+
 LOCAL my_port IS 0.
 LOCAL target_port IS 0.
 
@@ -23,7 +25,7 @@ LOCAL target_port IS 0.
 // Pick our port and the target port; false if there's no matching pair.
 FUNCTION dock_find_ports {
   IF NOT HASTARGET {
-    PRINT "Set a target vessel or docking port first.".
+    flog("Set a target vessel or docking port first.").
     RETURN FALSE.
   }
   LOCAL candidates IS LIST().
@@ -47,7 +49,7 @@ FUNCTION dock_find_ports {
       }
     }
   }
-  PRINT "No free pair of matching docking ports found.".
+  flog("No free pair of matching docking ports found.").
   RETURN FALSE.
 }
 
@@ -85,10 +87,10 @@ FUNCTION dock_main {
   }
   LOCAL start_dist IS (target_port:NODEPOSITION - my_port:NODEPOSITION):MAG.
   IF start_dist > 2000 {
-    PRINT "Target is " + ROUND(start_dist) + " m away: run rendezvous first.".
+    flog("Target is " + ROUND(start_dist) + " m away: run rendezvous first.").
     RETURN.
   }
-  PRINT "Docking " + my_port:NAME + " to " + target_port:NAME + " (" + ROUND(start_dist) + " m).".
+  flog("Docking " + my_port:NAME + " to " + target_port:NAME + " (" + ROUND(start_dist) + " m).").
 
   IF SAS {
     SAS OFF.
@@ -121,7 +123,7 @@ FUNCTION dock_main {
   waypoints:ADD(LIST(standoff, 0)).
 
   FOR wp IN waypoints {
-    PRINT "Moving to " + ROUND(wp[0]) + " m in front, " + ROUND(wp[1]) + " m to the side.".
+    flog("Moving to " + ROUND(wp[0]) + " m in front, " + ROUND(wp[1]) + " m to the side.").
     LOCAL arrived IS FALSE.
     UNTIL arrived {
       LOCAL target_pos IS target_port:NODEPOSITION + fore * wp[0] + side * wp[1].
@@ -135,7 +137,7 @@ FUNCTION dock_main {
   }
 
   // Final approach: fix sideways error first, then creep in along the axis.
-  PRINT "Final approach.".
+  flog("Final approach.").
   UNTIL dock_docked() {
     SET fore TO target_port:PORTFACING:FOREVECTOR.
     LOCAL rel IS my_port:NODEPOSITION - target_port:NODEPOSITION.
@@ -151,7 +153,7 @@ FUNCTION dock_main {
     dock_translate(want_vel).
     PRINT "  axial " + ROUND(axial, 1) + " m, lateral " + ROUND(lateral:MAG, 2) + " m   " AT (0, TERMINAL:HEIGHT - 2).
     IF rel:MAG > 3 * clearance {
-      PRINT "Drifted away. Stopping.".
+      flog("Drifted away. Stopping.").
       BREAK.
     }
     WAIT 0.
@@ -159,9 +161,10 @@ FUNCTION dock_main {
 
   dock_cleanup().
   IF dock_docked() {
-    PRINT "Docked.".
+    flog("Docked.").
     RCS OFF.
   }
 }
 
+flog_start("dock").
 dock_main().

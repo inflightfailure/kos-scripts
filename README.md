@@ -13,6 +13,7 @@ Tested with KSP 1.12.x and kOS 1.5.1.
 | `scripts/` | kOS scripts (`.ks`). This folder *is* the kOS Archive volume (see Setup). |
 | `lore_generator/` | Python: import kerbals from a save into TinyDB, generate profiles with OpenAI, serve crew lore to `lore.ks`. |
 | `controller/` | `krpc_relay.py` (kRPC → USB serial) and Teensy sketches for the LCD, LED bar and dot-matrix displays. |
+| `tests/` | pytest checks of the kOS math, via Python ports of the `.ks` functions (see Testing). |
 | `cadquery/` | CadQuery models (and STEP/3MF exports) for the LED bar enclosure. |
 | `fritzing/` | Breadboard wiring for the Teensy. |
 | `fonts/` | Share Tech Mono (OFL), used by the CAD labels. |
@@ -31,7 +32,7 @@ ln -s "$PWD/scripts" "$KSP/Ships/Script"
 Then, in the kOS terminal, `SWITCH TO 0.` and `RUN <name>.` (or `RUNPATH("<name>", args)`
 to pass parameters).
 
-For the Python tools (Python 3.13+):
+For the Python tools (Python 3.14; the venv must be rebuilt when the system Python changes):
 
 ```sh
 python3 -m venv venv && . venv/bin/activate
@@ -52,6 +53,7 @@ Libraries (load with `RUNONCEPATH`, they only define functions):
 | `true_anomaly.ks` | `time_at_true_anomaly(ta, orbit, mu)` (next UT at a true anomaly) and `true_anomaly_at_time(ut, orbit, mu)`. Elliptical orbits only. |
 | `capture_node.ks` | `capture_node_parameters(node)`: `LIST(time, prograde, normal, radial)`. |
 | `lore.ks` | `show_lore()`: send the crew list to the lore watcher and print the reply. |
+| `flightlog.ks` | `flog(msg)`: print a message and append it, time-stamped, to the ship's flight log. `flog_start(name)`: header line when a program starts. See Flight logs. |
 
 Programs. Most refuse to start while other maneuver nodes exist, because the predictions
 they use assume those nodes get flown.
@@ -81,12 +83,45 @@ they use assume those nodes get flown.
 and haven't been flown yet. The Lambert solver and the ejection geometry were checked
 numerically against a simulated two-body orbit; the rest needs in-game testing.
 
+### Flight logs
+
+Most programs and the maneuver libraries print through `flightlog.ks`, so their messages
+also land in `scripts/logs/<ship name>.log` (gitignored), one file per craft, each line
+stamped with the game date and time. When one program runs another (`main_transfer` runs
+`spiral_out` and `transfer_planner`), everything reads in order in the same file, with a
+header line where each program starts:
+
+```
+y1 d034 06:12:33  ==== rendezvous, final distance 150 m ==== ORBITING at Kerbin, Pe 84.2 km, Ap 86.0 km, inc 0.12°
+y1 d034 06:12:41  Planes already match (0.12°).
+```
+
+Without a connection home the log goes to the CPU's own disk (`1:/logs/`) instead, and
+lines are dropped once that disk is full. Copy it home with `COPYPATH`. Live status lines
+(the ones redrawn in place at the bottom of the terminal) aren't logged.
+
 ### Third-party scripts
 
 Gitignored, kept locally: `lib_navball.ks` and `lib_num_to_formatted_str.ks` from
 [KSLib](https://github.com/KSP-KOS/KSLib) (MIT), and `exec_lvd_control.ks` /
 `createDragData.ks` from KSPTOT's Launch Vehicle Designer (`createDragData` also needs
 Ren0k's `dragProfile/` scripts, which aren't here).
+
+## Testing
+
+There's no offline kOS interpreter, so the scripts are tested by flying them. The math
+can be checked offline: `tests/kos_ports.py` holds Python ports of `true_anomaly.ks`,
+`lambert.ks` and the ejection geometry in `transfer_planner.ks`, written line for line
+with kOS's degree-based trig, and the tests check them against an independent orbit
+propagator.
+
+```sh
+venv/bin/pip install -r requirements-dev.txt
+venv/bin/python -m pytest tests
+```
+
+When you change one of those `.ks` functions, change its port the same way, or the tests
+check old code.
 
 ## Crew lore
 

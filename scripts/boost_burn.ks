@@ -13,18 +13,19 @@ PARAMETER max_ap_fraction IS 0.8, min_encounter_pe IS 10000.
 
 RUNONCEPATH("safe_dv").
 RUNONCEPATH("execute_maneuver").
+RUNONCEPATH("flightlog").
 
 FUNCTION boost_main {
   IF HASNODE {
-    PRINT "Remove existing maneuver nodes first.".
+    flog("Remove existing maneuver nodes first.").
     RETURN.
   }
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No active engines. Aborting.".
+    flog("No active engines. Aborting.").
     RETURN.
   }
   IF SHIP:ORBIT:ECCENTRICITY >= 1 {
-    PRINT "Already on an escape trajectory.".
+    flog("Already on an escape trajectory.").
     RETURN.
   }
 
@@ -33,10 +34,10 @@ FUNCTION boost_main {
   LOCAL max_ap_alt IS BODY:SOIRADIUS * max_ap_fraction - BODY:RADIUS.
   LOCAL dv IS safe_boost_dv(stage_dv, max_ap_alt).
   IF dv < 1 {
-    PRINT "Nothing to gain: apoapsis is already at the limit or the stage is empty.".
+    flog("Nothing to gain: apoapsis is already at the limit or the stage is empty.").
     RETURN.
   }
-  PRINT "Stage Δv " + ROUND(stage_dv) + " m/s; boost of " + ROUND(dv, 1) + " m/s at periapsis.".
+  flog("Stage Δv " + ROUND(stage_dv) + " m/s; boost of " + ROUND(dv, 1) + " m/s at periapsis.").
 
   LOCAL boost_node IS NODE(TIME:SECONDS + ETA:PERIAPSIS, 0, 0, dv).
   ADD boost_node.
@@ -57,13 +58,14 @@ FUNCTION boost_main {
   }
   IF boost_node:PROGRADE < 1 {
     REMOVE boost_node.
-    PRINT "No safe boost found.".
+    flog("No safe boost found.").
     RETURN.
   }
 
-  PRINT "Boost: " + ROUND(boost_node:PROGRADE, 1) + " m/s, apoapsis to " + ROUND(boost_node:ORBIT:APOAPSIS / 1000) + " km.".
+  flog("Boost: " + ROUND(boost_node:PROGRADE, 1) + " m/s, apoapsis to " + ROUND(boost_node:ORBIT:APOAPSIS / 1000) + " km.").
   execute_maneuver_node(boost_node).
-  PRINT "Boost complete. Pe " + ROUND(SHIP:ORBIT:PERIAPSIS / 1000, 1) + " km, Ap " + ROUND(SHIP:ORBIT:APOAPSIS / 1000) + " km.".
+  flog("Boost complete. Pe " + ROUND(SHIP:ORBIT:PERIAPSIS / 1000, 1) + " km, Ap " + ROUND(SHIP:ORBIT:APOAPSIS / 1000) + " km.").
 }
 
+flog_start("boost_burn").
 boost_main().

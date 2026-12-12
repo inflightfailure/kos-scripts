@@ -9,6 +9,8 @@
 PARAMETER mode IS "", target_alt IS 0.
 
 RUNONCEPATH("execute_maneuver").
+RUNONCEPATH("flightlog").
+flog_start("ap-pe " + mode + " " + target_alt).
 
 SET mode TO mode:TOLOWER().
 
@@ -32,9 +34,9 @@ IF mode = "pe" OR mode = "ap" {
   LOCAL v_new IS SQRT(mu * (2 / r_burn - 2 / (r_burn + r_other))).
 
   ADD NODE(node_time, 0, 0, v_new - v_now).
-  PRINT "Node created to set " + mode + " to " + target_alt + " m (" + ROUND(v_new - v_now, 1) + " m/s).".
+  flog("Node created to set " + mode + " to " + target_alt + " m (" + ROUND(v_new - v_now, 1) + " m/s).").
 } ELSE {
-  PRINT "No ap/pe target given. Waiting for a maneuver node...".
+  flog("No ap/pe target given. Waiting for a maneuver node...").
 }
 
 WAIT UNTIL HASNODE.

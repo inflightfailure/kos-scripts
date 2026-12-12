@@ -15,6 +15,7 @@
 PARAMETER arc_fraction IS 0.15, min_encounter_pe IS 10000.
 
 RUNONCEPATH("safe_dv").
+RUNONCEPATH("flightlog").
 
 LOCAL start_body IS SHIP:BODY.
 
@@ -39,7 +40,7 @@ FUNCTION spiral_align {
 // Coast to the next SOI change (escape, or in/out of a moon's SOI).
 FUNCTION spiral_warp_to_transition {
   LOCAL from_body IS SHIP:BODY.
-  PRINT "Coasting to the " + from_body:NAME + " SOI transition...".
+  flog("Coasting to the " + from_body:NAME + " SOI transition...").
   UNTIL SHIP:BODY <> from_body {
     IF KUNIVERSE:TIMEWARP:RATE = 1 AND SHIP:ORBIT:HASNEXTPATCH AND SHIP:ORBIT:NEXTPATCHETA > 30 {
       KUNIVERSE:TIMEWARP:WARPTO(TIME:SECONDS + SHIP:ORBIT:NEXTPATCHETA + 1).
@@ -48,15 +49,15 @@ FUNCTION spiral_warp_to_transition {
     WAIT 1.
   }
   WAIT UNTIL KUNIVERSE:TIMEWARP:RATE = 1.
-  PRINT "Now in " + SHIP:BODY:NAME + "'s SOI.".
+  flog("Now in " + SHIP:BODY:NAME + "'s SOI.").
 }
 
 // === spiral_fix_encounter ===
 // Burn prograde until the next encounter is safe; false if that fails.
 FUNCTION spiral_fix_encounter {
-  PRINT "Unsafe encounter with " + SHIP:ORBIT:NEXTPATCH:BODY:NAME + ": correcting...".
+  flog("Unsafe encounter with " + SHIP:ORBIT:NEXTPATCH:BODY:NAME + ": correcting...").
   IF NOT spiral_align() {
-    PRINT "Could not align prograde.".
+    flog("Could not align prograde.").
     UNLOCK STEERING.
     RETURN FALSE.
   }
@@ -86,13 +87,13 @@ FUNCTION spiral_burn_pass {
     WAIT UNTIL KUNIVERSE:TIMEWARP:RATE = 1.
   }
   IF NOT spiral_align() {
-    PRINT "Could not align prograde; skipping this pass.".
+    flog("Could not align prograde; skipping this pass.").
     UNLOCK STEERING.
     RETURN.
   }
   WAIT UNTIL TIME:SECONDS >= t_start.
 
-  PRINT "Burning for " + ROUND(duration) + " s around periapsis.".
+  flog("Burning for " + ROUND(duration) + " s around periapsis.").
   LOCK THROTTLE TO 1.
   IF duration > 120 {
     SET KUNIVERSE:TIMEWARP:MODE TO "PHYSICS".
@@ -109,15 +110,15 @@ FUNCTION spiral_burn_pass {
 // === spiral_main ===
 FUNCTION spiral_main {
   IF NOT start_body:HASBODY {
-    PRINT "Already orbiting " + start_body:NAME + "; nothing to escape to.".
+    flog("Already orbiting " + start_body:NAME + "; nothing to escape to.").
     RETURN.
   }
   IF HASNODE {
-    PRINT "Remove existing maneuver nodes first.".
+    flog("Remove existing maneuver nodes first.").
     RETURN.
   }
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No active engines. Aborting.".
+    flog("No active engines. Aborting.").
     RETURN.
   }
   IF SAS {
@@ -126,13 +127,13 @@ FUNCTION spiral_main {
 
   LOCAL parent IS start_body:BODY.
   LOCAL passes IS 0.
-  PRINT "Spiralling out of " + start_body:NAME + "'s SOI.".
+  flog("Spiralling out of " + start_body:NAME + "'s SOI.").
   UNTIL SHIP:BODY = parent {
     IF SHIP:BODY <> start_body {
       spiral_warp_to_transition(). // passing through a moon's SOI
     } ELSE IF NOT safe_encounter_ok(SHIP:ORBIT, min_encounter_pe) {
       IF NOT spiral_fix_encounter() {
-        PRINT "Could not clear the encounter. Stopping: fix the orbit by hand.".
+        flog("Could not clear the encounter. Stopping: fix the orbit by hand.").
         RETURN.
       }
     } ELSE IF SHIP:ORBIT:HASNEXTPATCH OR SHIP:ORBIT:ECCENTRICITY >= 1 {
@@ -142,7 +143,8 @@ FUNCTION spiral_main {
       SET passes TO passes + 1.
     }
   }
-  PRINT "Escaped " + start_body:NAME + " after " + passes + " burns.".
+  flog("Escaped " + start_body:NAME + " after " + passes + " burns.").
 }
 
+flog_start("spiral_out").
 spiral_main().

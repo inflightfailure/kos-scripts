@@ -17,6 +17,7 @@ PARAMETER final_dist IS 150.
 RUNONCEPATH("lambert").
 RUNONCEPATH("orbit_lib").
 RUNONCEPATH("execute_maneuver").
+RUNONCEPATH("flightlog").
 
 LOCAL tgt IS 0.
 
@@ -33,10 +34,10 @@ FUNCTION rdv_match_planes {
   LOCAL h_tgt IS VCRS(tgt:POSITION - BODY:POSITION, tgt:VELOCITY:ORBIT).
   LOCAL rel_inc IS VANG(h_ship, h_tgt).
   IF rel_inc < 0.1 {
-    PRINT "Planes already match (" + ROUND(rel_inc, 2) + "°).".
+    flog("Planes already match (" + ROUND(rel_inc, 2) + "°).").
     RETURN.
   }
-  PRINT "Relative inclination " + ROUND(rel_inc, 2) + "°: matching planes.".
+  flog("Relative inclination " + ROUND(rel_inc, 2) + "°: matching planes.").
 
   // Find the next time we cross the target's plane: sample one orbit for a
   // sign change of our height above that plane, then bisect.
@@ -101,7 +102,7 @@ FUNCTION rdv_intercept {
   LOCAL dep_step IS window / 30.
   LOCAL tof_step IS t_avg * 0.15.
 
-  PRINT "Scanning for an intercept...".
+  flog("Scanning for an intercept...").
   LOCAL best IS LIST(-1).
   LOCAL best_dep IS 0.
   LOCAL best_tof IS 0.
@@ -119,7 +120,7 @@ FUNCTION rdv_intercept {
     }
   }
   IF best[0] < 0 {
-    PRINT "No intercept found.".
+    flog("No intercept found.").
     RETURN -1.
   }
 
@@ -147,7 +148,7 @@ FUNCTION rdv_intercept {
     }
   }
 
-  PRINT "Intercept: burn " + ROUND(best[1]:MAG, 1) + " m/s in " + ROUND(best_dep - TIME:SECONDS) + " s, arrive " + ROUND(best_tof) + " s later (" + ROUND(best[0], 1) + " m/s in total).".
+  flog("Intercept: burn " + ROUND(best[1]:MAG, 1) + " m/s in " + ROUND(best_dep - TIME:SECONDS) + " s, arrive " + ROUND(best_tof) + " s later (" + ROUND(best[0], 1) + " m/s in total).").
   execute_maneuver_node(orbit_node_from_vector(best_dep, best[1])).
   RETURN best_dep + best_tof.
 }
@@ -210,7 +211,7 @@ FUNCTION rdv_close_in {
 // === rdv_main ===
 FUNCTION rdv_main {
   IF NOT HASTARGET {
-    PRINT "Set a target vessel first.".
+    flog("Set a target vessel first.").
     RETURN.
   }
   SET tgt TO TARGET.
@@ -218,15 +219,15 @@ FUNCTION rdv_main {
     SET tgt TO TARGET:SHIP. // a docking port or other part
   }
   IF tgt:BODY <> SHIP:BODY {
-    PRINT tgt:NAME + " orbits " + tgt:BODY:NAME + "; get into the same SOI first.".
+    flog(tgt:NAME + " orbits " + tgt:BODY:NAME + "; get into the same SOI first.").
     RETURN.
   }
   IF HASNODE {
-    PRINT "Remove existing maneuver nodes first.".
+    flog("Remove existing maneuver nodes first.").
     RETURN.
   }
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No active engines. Aborting.".
+    flog("No active engines. Aborting.").
     RETURN.
   }
   IF SAS {
@@ -241,16 +242,17 @@ FUNCTION rdv_main {
     }
     LOCAL t_ca IS rdv_closest_approach(t_arrive, SHIP:ORBIT:PERIOD * 0.1).
     LOCAL miss IS (POSITIONAT(SHIP, t_ca) - POSITIONAT(tgt, t_ca)):MAG.
-    PRINT "Closest approach " + ROUND(miss) + " m in " + ROUND(t_ca - TIME:SECONDS) + " s: matching velocity there.".
+    flog("Closest approach " + ROUND(miss) + " m in " + ROUND(t_ca - TIME:SECONDS) + " s: matching velocity there.").
     LOCAL dv_vec IS VELOCITYAT(tgt, t_ca):ORBIT - VELOCITYAT(SHIP, t_ca):ORBIT.
     execute_maneuver_node(orbit_node_from_vector(t_ca, dv_vec)).
   }
 
-  PRINT "Closing in to " + final_dist + " m.".
+  flog("Closing in to " + final_dist + " m.").
   rdv_close_in().
-  PRINT "Rendezvous complete: " + ROUND(tgt:POSITION:MAG) + " m from " + tgt:NAME + ". Next: RUN dock.".
+  flog("Rendezvous complete: " + ROUND(tgt:POSITION:MAG) + " m from " + tgt:NAME + ". Next: RUN dock.").
 }
 
+flog_start("rendezvous, final distance " + final_dist + " m").
 LOCAL saved_ipu IS CONFIG:IPU.
 SET CONFIG:IPU TO 2000. // the intercept scan runs a few hundred Lambert solves
 rdv_main().

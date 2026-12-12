@@ -2,13 +2,15 @@
 // execute_burn(node): burn along a maneuver node until its delta-v is used up.
 // Steering must already be locked to the node; execute_maneuver_node does that.
 
+RUNONCEPATH("flightlog").
+
 DECLARE FUNCTION execute_burn {
   PARAMETER burn_node. // The maneuver node to execute
 
   LOCAL orig_dv IS burn_node:DELTAV.
 
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No thrust available; burn skipped.".
+    flog("No thrust available; burn skipped.").
     RETURN.
   }
 
@@ -25,8 +27,8 @@ DECLARE FUNCTION execute_burn {
   }
 
   IF warp_rate > 1 {
-    PRINT "Long burn detected (" + ROUND(burn_time / 60, 1) + " minutes).".
-    PRINT "Enabling " + warp_rate + "x physics warp.".
+    flog("Long burn detected (" + ROUND(burn_time / 60, 1) + " minutes).").
+    flog("Enabling " + warp_rate + "x physics warp.").
     SET KUNIVERSE:TIMEWARP:MODE TO "PHYSICS".
     SET KUNIVERSE:TIMEWARP:WARP TO warp_rate.
     WAIT 1. // Allow physics to settle
@@ -41,7 +43,7 @@ DECLARE FUNCTION execute_burn {
 
     // Drop out of warp for fine control near the end.
     IF warp_rate > 1 AND remaining_fraction < 0.1 {
-      PRINT "Approaching burn completion, disabling warp.".
+      flog("Approaching burn completion, disabling warp.").
       SET KUNIVERSE:TIMEWARP:WARP TO 0.
       SET warp_rate TO 1.
       WAIT 1. // Allow physics to settle
@@ -60,7 +62,7 @@ DECLARE FUNCTION execute_burn {
     PRINT "Time warp: " + warp_rate + "x   " AT (0, 14).
 
     IF VDOT(orig_dv, burn_node:DELTAV) < 0 {
-      PRINT "Node vector diverging. Terminating burn early.".
+      flog("Node vector diverging. Terminating burn early.").
       BREAK.
     }
 

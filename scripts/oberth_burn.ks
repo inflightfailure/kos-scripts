@@ -13,14 +13,15 @@ RUNONCEPATH("capture_node").
 RUNONCEPATH("true_anomaly").
 RUNONCEPATH("execute_maneuver").
 RUNONCEPATH("lore").
+RUNONCEPATH("flightlog").
 
 DECLARE FUNCTION oberth_main {
   IF SHIP:AVAILABLETHRUST <= 0 {
-    PRINT "No active engines found. Aborting.".
+    flog("No active engines found. Aborting.").
     RETURN.
   }
 
-  PRINT "Checking for maneuver node...".
+  flog("Checking for maneuver node...").
   WAIT UNTIL HASNODE.
 
   // Record the soonest node, then replace it with smaller passes.
@@ -29,7 +30,7 @@ DECLARE FUNCTION oberth_main {
   LOCAL node_time IS node_params[0].
   LOCAL total_dv IS man_node:DELTAV:MAG.
   IF total_dv < 0.1 {
-    PRINT "Maneuver node has no delta-v. Nothing to do.".
+    flog("Maneuver node has no delta-v. Nothing to do.").
     RETURN.
   }
   LOCAL unit_prograde IS node_params[1] / total_dv.
@@ -38,8 +39,8 @@ DECLARE FUNCTION oberth_main {
   LOCAL burn_ta IS true_anomaly_at_time(node_time, SHIP:ORBIT, BODY:MU).
 
   REMOVE man_node.
-  PRINT "Loaded maneuver node: " + ROUND(total_dv, 1) + " m/s at true anomaly " + ROUND(burn_ta, 1) + "°.".
-  PRINT "Splitting into burns of up to " + max_dv_per_burn + " m/s.".
+  flog("Loaded maneuver node: " + ROUND(total_dv, 1) + " m/s at true anomaly " + ROUND(burn_ta, 1) + "°.").
+  flog("Splitting into burns of up to " + max_dv_per_burn + " m/s.").
 
   LOCAL dv_done IS 0.
   LOCAL pass_count IS 0.
@@ -47,7 +48,7 @@ DECLARE FUNCTION oberth_main {
   UNTIL total_dv - dv_done < 0.1 {
     IF pass_count > 0 {
       IF SHIP:ORBIT:ECCENTRICITY >= 1 {
-        PRINT "Orbit is now hyperbolic; " + ROUND(total_dv - dv_done, 1) + " m/s left to plan by hand.".
+        flog("Orbit is now hyperbolic; " + ROUND(total_dv - dv_done, 1) + " m/s left to plan by hand.").
         BREAK.
       }
       SET node_time TO time_at_true_anomaly(burn_ta, SHIP:ORBIT, BODY:MU).
@@ -59,23 +60,24 @@ DECLARE FUNCTION oberth_main {
     ADD pass_node.
     WAIT 0.
 
-    PRINT "Pass " + (pass_count + 1) + ": " + ROUND(pass_dv, 1) + " m/s in " + ROUND(node_time - TIME:SECONDS) + " s.".
+    flog("Pass " + (pass_count + 1) + ": " + ROUND(pass_dv, 1) + " m/s in " + ROUND(node_time - TIME:SECONDS) + " s.").
     execute_maneuver_node(pass_node).
 
     SET dv_done TO dv_done + pass_dv.
     SET pass_count TO pass_count + 1.
-    PRINT "Burn complete. Remaining Δv: " + ROUND(total_dv - dv_done, 1) + " m/s".
-    PRINT "Pe " + ROUND(SHIP:ORBIT:PERIAPSIS / 1000, 1) + " km, Ap " + ROUND(SHIP:ORBIT:APOAPSIS / 1000, 1) + " km".
+    flog("Burn complete. Remaining Δv: " + ROUND(total_dv - dv_done, 1) + " m/s").
+    flog("Pe " + ROUND(SHIP:ORBIT:PERIAPSIS / 1000, 1) + " km, Ap " + ROUND(SHIP:ORBIT:APOAPSIS / 1000, 1) + " km").
     WAIT 1.
   }
 
-  PRINT "Oberth burn sequence complete after " + pass_count + " passes.".
+  flog("Oberth burn sequence complete after " + pass_count + " passes.").
 }
 
 IF SAS {
   SAS OFF.
-  PRINT "SAS disabled.".
+  flog("SAS disabled.").
 }
 
+flog_start("oberth_burn, " + max_dv_per_burn + " m/s per pass").
 show_lore().
 oberth_main().

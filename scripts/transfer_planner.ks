@@ -22,6 +22,7 @@ RUNONCEPATH("lambert").
 RUNONCEPATH("orbit_lib").
 RUNONCEPATH("safe_dv").
 RUNONCEPATH("execute_maneuver").
+RUNONCEPATH("flightlog").
 
 LOCAL dest IS BODY(destination_name).
 LOCAL here IS SHIP:BODY.
@@ -80,7 +81,7 @@ FUNCTION tp_place_ejection {
   }
   LOCAL x_dir IS VXCL(h, v_inf_vec):NORMALIZED.
   LOCAL y_dir IS VCRS(h, x_dir):NORMALIZED * sense.
-  PRINT "Out-of-plane part of departure: " + ROUND(ABS(90 - VANG(h, v_inf_vec)), 1) + "° (ignored).".
+  flog("Out-of-plane part of departure: " + ROUND(ABS(90 - VANG(h, v_inf_vec)), 1) + "° (ignored).").
 
   // The asymptote is nu_inf ahead of periapsis, so burn nu_inf before it.
   LOCAL v_inf IS v_inf_vec:MAG.
@@ -126,9 +127,9 @@ FUNCTION tp_place_ejection {
     SET tries TO tries + 1.
   }
   IF NOT safe_encounter_ok(nd:ORBIT, 10000) {
-    PRINT "WARNING: the ejection passes close to " + nd:ORBIT:NEXTPATCH:BODY:NAME + ". Check it.".
+    flog("WARNING: the ejection passes close to " + nd:ORBIT:NEXTPATCH:BODY:NAME + ". Check it.").
   } ELSE IF NOT nd:ORBIT:HASNEXTPATCH {
-    PRINT "WARNING: the ejection node does not escape " + BODY:NAME + ". Check it.".
+    flog("WARNING: the ejection node does not escape " + BODY:NAME + ". Check it.").
   }
   RETURN nd.
 }
@@ -136,7 +137,7 @@ FUNCTION tp_place_ejection {
 // === tp_main ===
 FUNCTION tp_main {
   IF NOT dest:HASBODY {
-    PRINT "Pick a planet or moon as the destination.".
+    flog("Pick a planet or moon as the destination.").
     RETURN.
   }
   IF dest:BODY = here {
@@ -148,20 +149,20 @@ FUNCTION tp_main {
     SET central TO here:BODY.
     SET dep_obj TO here.
   } ELSE {
-    PRINT "Can't plan from " + here:NAME + " to " + dest:NAME + ": get into orbit".
-    PRINT "around " + dest:BODY:NAME + " or one of its other satellites first.".
+    flog("Can't plan from " + here:NAME + " to " + dest:NAME + ": get into orbit").
+    flog("around " + dest:BODY:NAME + " or one of its other satellites first.").
     RETURN.
   }
   IF HASNODE {
-    PRINT "Remove existing maneuver nodes first.".
+    flog("Remove existing maneuver nodes first.").
     RETURN.
   }
   IF SHIP:ORBIT:ECCENTRICITY >= 1 {
-    PRINT "Get into a closed orbit first.".
+    flog("Get into a closed orbit first.").
     RETURN.
   }
   IF mode = "ejection" AND SHIP:ORBIT:ECCENTRICITY > 0.05 {
-    PRINT "Note: parking orbit is eccentric (e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 3) + "); the ejection estimate assumes a circle.".
+    flog("Note: parking orbit is eccentric (e = " + ROUND(SHIP:ORBIT:ECCENTRICITY, 3) + "); the ejection estimate assumes a circle.").
   }
 
   // Search ranges: one synodic period of departures, flight times around Hohmann.
@@ -184,7 +185,7 @@ FUNCTION tp_main {
   LOCAL dep_step IS window / dep_steps.
   LOCAL tof_step IS 0.1 * t_hohmann.
 
-  PRINT "Scanning " + here:NAME + " -> " + dest:NAME + " (" + mode + ")...".
+  flog("Scanning " + here:NAME + " -> " + dest:NAME + " (" + mode + ")...").
   LOCAL results IS LIST().
   FROM { LOCAL i IS 0. } UNTIL i >= dep_steps STEP { SET i TO i + 1. } DO {
     PRINT "  " + ROUND(100 * i / dep_steps) + "%   " AT (0, TERMINAL:HEIGHT - 2).
@@ -198,7 +199,7 @@ FUNCTION tp_main {
     }
   }
   IF results:LENGTH = 0 {
-    PRINT "No transfer found.".
+    flog("No transfer found.").
     RETURN.
   }
 
@@ -223,13 +224,13 @@ FUNCTION tp_main {
     options:ADD(best).
   }
 
-  PRINT "------------------------------------------".
+  flog("------------------------------------------").
   FROM { LOCAL k IS 0. } UNTIL k >= options:LENGTH STEP { SET k TO k + 1. } DO {
     LOCAL opt IS options[k].
-    PRINT (k + 1) + ") depart in " + tp_days(opt[1] - TIME:SECONDS) + ", fly " + tp_days(opt[2]) + ", Δv " + ROUND(opt[0]) + " m/s".
+    flog((k + 1) + ") depart in " + tp_days(opt[1] - TIME:SECONDS) + ", fly " + tp_days(opt[2]) + ", Δv " + ROUND(opt[0]) + " m/s").
   }
-  PRINT "------------------------------------------".
-  PRINT "Press 1-" + options:LENGTH + " to choose (any other key: 1).".
+  flog("------------------------------------------").
+  flog("Press 1-" + options:LENGTH + " to choose (any other key: 1).").
   TERMINAL:INPUT:CLEAR().
   LOCAL key IS TERMINAL:INPUT:GETCHAR().
   LOCAL choice IS 0.
@@ -267,13 +268,13 @@ FUNCTION tp_main {
     }
   }
 
-  PRINT "Best: depart in " + tp_days(best_dep - TIME:SECONDS) + ", fly " + tp_days(best_tof) + ", Δv " + ROUND(best_ev[0], 1) + " m/s.".
+  flog("Best: depart in " + tp_days(best_dep - TIME:SECONDS) + ", fly " + tp_days(best_tof) + ", Δv " + ROUND(best_ev[0], 1) + " m/s.").
   LOCAL r_cap IS dest:RADIUS * 1.2.
   IF dest:ATM:EXISTS {
     SET r_cap TO dest:RADIUS + dest:ATM:HEIGHT + 10000.
   }
   LOCAL capture_dv IS SQRT(best_ev[2] ^ 2 + 2 * dest:MU / r_cap) - SQRT(dest:MU / r_cap).
-  PRINT "Arrival: " + ROUND(best_ev[2]) + " m/s excess speed; about " + ROUND(capture_dv) + " m/s to capture into low orbit.".
+  flog("Arrival: " + ROUND(best_ev[2]) + " m/s excess speed; about " + ROUND(capture_dv) + " m/s to capture into low orbit.").
 
   LOCAL transfer_node IS 0.
   IF mode = "ejection" {
@@ -281,16 +282,17 @@ FUNCTION tp_main {
   } ELSE {
     SET transfer_node TO orbit_node_from_vector(best_dep, best_ev[1]).
   }
-  PRINT "Transfer node: " + ROUND(transfer_node:DELTAV:MAG, 1) + " m/s in " + tp_days(transfer_node:TIME - TIME:SECONDS) + ".".
+  flog("Transfer node: " + ROUND(transfer_node:DELTAV:MAG, 1) + " m/s in " + tp_days(transfer_node:TIME - TIME:SECONDS) + ".").
 
   IF execute {
     execute_maneuver_node(transfer_node).
-    PRINT "Transfer burn done. Plan a correction burn once clear of " + here:NAME + ".".
+    flog("Transfer burn done. Plan a correction burn once clear of " + here:NAME + ".").
   } ELSE {
-    PRINT "Check the node in map view, then RUN maneuver.".
+    flog("Check the node in map view, then RUN maneuver.").
   }
 }
 
+flog_start("transfer_planner to " + destination_name).
 LOCAL saved_ipu IS CONFIG:IPU.
 SET CONFIG:IPU TO 2000. // the scan runs a few hundred Lambert solves
 tp_main().

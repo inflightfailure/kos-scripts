@@ -14,13 +14,14 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
 - scripts/         All kOS scripts, flat. Ships/Script in the KSP install is a symlink
                    to this folder, so it *is* the Archive volume (0:); there's no copy step.
                    Libraries (execute_maneuver, execute_burn, orbit_lib, lambert, safe_dv,
-                   true_anomaly, capture_node, lore) sit next to the programs that
-                   RUNONCEPATH them.
+                   true_anomaly, capture_node, lore, flightlog) sit next to the programs that
+                   RUNONCEPATH them. scripts/logs/ holds flight logs (gitignored).
                    scripts/boot/ is the (empty) boot folder.
 - lore_generator/  Python: kerbals.json TinyDB, OpenAI profiles, lore watcher for lore.ks
 - controller/      krpc_relay.py and Teensy sketches for the hardware display
+- tests/           pytest: Python ports of the kOS math (kos_ports.py) + checks
 - cadquery/, fritzing/, fonts/  Display enclosure CAD and wiring
-- README.md lists which scripts work and which are non-working drafts.
+- README.md documents each script and says which haven't been flown yet.
 - Gitignored third-party scripts in scripts/ (KSLib, KSPTOT LVD): don't edit them.
 
 ## Conventions
@@ -28,6 +29,8 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
 - Block comments use `// ===` banner headers
 - All globals declared at top of file with `global` keyword
 - Library functions prefixed with the library name (e.g. nav_burn_dv)
+- Messages a user would want afterwards go through flog() (flightlog.ks), not PRINT;
+  keep PRINT ... AT for live status lines
 - File-level functions in programs are global too, and programs RUNPATH each other,
   so give each program's functions its own prefix (dock_, rdv_, tp_, land_, ...)
 - Prefer `lock` over `set` for values that should update every tick
@@ -61,8 +64,11 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
 - The VS Code kOS language server catches parse errors and undefined symbols
   (Claude: use getDiagnostics). Its "unable to find suffix" hints are usually
   false alarms on untyped parameters; check suffixes against ../KOS/src instead.
-- Pure math (e.g. true_anomaly.ks) can be checked by porting it to Python with
-  degree-based trig.
+- Pure math is checked offline: tests/kos_ports.py ports true_anomaly.ks, lambert.ks
+  and the tp_place_ejection geometry line for line; run `venv/bin/python -m pytest tests`.
+  Changing one of those .ks functions means changing its port too.
+- The VS Code language server doesn't notice files changed from the shell, so its
+  diagnostics go stale after a Bash/Python edit.
 - Python tools run from the repo root (paths are relative to it). The venv was
   built for Python 3.14 (December 2026); rebuild it if the system Python has moved on.
 

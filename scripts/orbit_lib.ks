@@ -2,6 +2,8 @@
 // Small orbital helpers shared by several scripts. Each one ADDs the node it
 // makes and returns it, so the caller can execute_maneuver_node() it.
 
+RUNONCEPATH("flightlog").
+
 // === orbit_node_from_vector ===
 // Node at universal time ut whose burn equals dv_vec (a raw-frame vector, e.g.
 // a velocity difference from VELOCITYAT). ut must be in the current SOI.
@@ -32,7 +34,7 @@ FUNCTION orbit_node_from_vector {
       SET nd:NORMAL TO n_c * signs[1].
     }
     IF VANG(nd:DELTAV, dv_vec) >= 1 {
-      PRINT "WARNING: node is " + ROUND(VANG(nd:DELTAV, dv_vec), 1) + "° off the requested burn.".
+      flog("WARNING: node is " + ROUND(VANG(nd:DELTAV, dv_vec), 1) + "° off the requested burn.").
     }
   }
   RETURN nd.
