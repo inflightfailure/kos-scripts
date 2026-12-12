@@ -43,11 +43,9 @@ FUNCTION tp_days {
 FUNCTION tp_evaluate {
   PARAMETER t_dep, tof.
 
-  LOCAL c_dep IS POSITIONAT(central, t_dep).
-  LOCAL c_arr IS POSITIONAT(central, t_dep + tof).
-  LOCAL r1 IS POSITIONAT(dep_obj, t_dep) - c_dep.
+  LOCAL r1 IS orbit_rel_pos(dep_obj, t_dep, central).
   LOCAL v_dep IS VELOCITYAT(dep_obj, t_dep):ORBIT.
-  LOCAL r2 IS POSITIONAT(dest, t_dep + tof) - c_arr.
+  LOCAL r2 IS orbit_rel_pos(dest, t_dep + tof, central).
   LOCAL v_arr IS VELOCITYAT(dest, t_dep + tof):ORBIT.
 
   LOCAL sol IS lambert_solve(r1, r2, tof, central:MU, VCRS(r1, v_dep)).
@@ -105,7 +103,7 @@ FUNCTION tp_place_ejection {
 
   // Refine for eccentricity: step by the remaining angle at the local rate.
   FROM { LOCAL i IS 0. } UNTIL i >= 3 STEP { SET i TO i + 1. } DO {
-    LOCAL rb IS POSITIONAT(SHIP, t_burn) - POSITIONAT(BODY, t_burn).
+    LOCAL rb IS orbit_rel_pos(SHIP, t_burn, BODY).
     LOCAL vb IS VELOCITYAT(SHIP, t_burn):ORBIT.
     LOCAL ahead IS VCRS(h, rb):NORMALIZED * sense.
     LOCAL err IS ARCTAN2(VDOT(p_dir, ahead), VDOT(p_dir, rb:NORMALIZED)).
@@ -113,7 +111,7 @@ FUNCTION tp_place_ejection {
     SET t_burn TO t_burn + err / rate.
   }
 
-  LOCAL r_burn IS (POSITIONAT(SHIP, t_burn) - POSITIONAT(BODY, t_burn)):MAG.
+  LOCAL r_burn IS orbit_rel_pos(SHIP, t_burn, BODY):MAG.
   LOCAL v_burn IS VELOCITYAT(SHIP, t_burn):ORBIT:MAG.
   LOCAL dv IS SQRT(v_inf ^ 2 + 2 * BODY:MU / r_burn) - v_burn.
   LOCAL nd IS NODE(t_burn, 0, 0, dv).

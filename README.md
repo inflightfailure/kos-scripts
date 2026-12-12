@@ -46,8 +46,8 @@ Libraries (load with `RUNONCEPATH`, they only define functions):
 | Script | Provides |
 |--------|----------|
 | `execute_maneuver.ks` | `execute_maneuver_node(node)`: align, warp to the burn, start it so half the delta-v is done at the node (counting the stages it needs), burn, remove the node. |
-| `execute_burn.ks` | `execute_burn(node, last_stage)`: the burn itself, with physics warp for long burns, staging as stages burn out (down to `last_stage`) and throttle-down at the end. `burn_time_for(dv, thrust, isp)`: burn time across stages, from stock KSP's stage delta-v. |
-| `orbit_lib.ks` | `orbit_node_from_vector(ut, dv_vector)`, `orbit_apsis_node("ap"/"pe", alt)` and `orbit_circularize_node("ap"/"pe")`. Each adds the node and returns it. |
+| `execute_burn.ks` | `execute_burn(node, last_stage)`: the burn itself, with physics warp for long burns, staging as stages run out of fuel (down to `last_stage`) and throttle-down at the end. `burn_time_for(dv, thrust, isp)`: burn time across stages, from stock KSP's stage delta-v. Real Fuels engines: checks ignitions left and settles propellant with RCS before each ignition (`burn_*` helpers). |
+| `orbit_lib.ks` | `orbit_rel_pos(obj, ut, body)`: predicted position relative to a body. `orbit_node_from_vector(ut, dv_vector)`, `orbit_apsis_node("ap"/"pe", alt)` and `orbit_circularize_node("ap"/"pe")`. Each adds the node and returns it. |
 | `lambert.ks` | `lambert_solve(r1, r2, tof, mu, h_ref)`: velocities for the orbit from r1 to r2 in `tof` seconds (single revolution). `lambert_scan` and `lambert_refine`: grid search and pattern search over departure and flight times for a cost function you pass as a delegate (used by `rendezvous` and `transfer_planner`). |
 | `safe_dv.ks` | `safe_boost_dv(dv_cap, max_ap_alt)` and `safe_encounter_ok(orbit, min_pe)` (is the next moon/planet encounter clear of the surface and atmosphere?). |
 | `true_anomaly.ks` | `time_at_true_anomaly(ta, orbit, mu)` (next UT at a true anomaly) and `true_anomaly_at_time(ut, orbit, mu)`. Elliptical orbits only. |

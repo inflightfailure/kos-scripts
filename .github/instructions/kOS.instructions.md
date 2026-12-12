@@ -17,4 +17,5 @@ This file contains instructions for the kOS mod in Kerbal Space Program.
 - Trig functions (`SIN`, `COS`, `ARCCOS`, `ARCTAN2`, ...) take and return degrees, not radians. There is no `EXP`, `SINH` or `COSH`; use `CONSTANT:E ^ x`.
 - `NODE(time, radial, normal, prograde)`: prograde is the last argument.
 - `ORBIT:PERIAPSIS` and `ORBIT:APOAPSIS` are altitudes above sea level. There is no `PERIAPSISALTITUDE` suffix.
+- `POSITIONAT(x, ut)` adds x's predicted offset to its orbited body's current position. For a position relative to the body use `POSITIONAT(x, ut) - body:POSITION`, not `- POSITIONAT(body, ut)`.
 - A user function without an explicit `RETURN` returns 0. End functions that report success with `RETURN success.`, not `success.`.

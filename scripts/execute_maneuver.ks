@@ -15,6 +15,8 @@
 //
 // Needs an active engine (staged, with fuel). Stages during the burn only as far
 // as the burn needs (stock KSP's stage delta-v). The throttle is left at zero.
+// Real Fuels engines: checks ignitions left, and settles the propellant with
+// RCS before lighting (see execute_burn.ks).
 
 RUNONCEPATH("execute_burn").
 RUNONCEPATH("flightlog").
@@ -70,15 +72,24 @@ DECLARE FUNCTION execute_maneuver_node {
   }
   LOCAL burn_start_time IS nicenode:TIME - half[0].
 
-  // Timewarp to just before burn start
+  // Timewarp to just before burn start, leaving time to settle propellant.
   IF burn_start_time - TIME:SECONDS > 30 {
-    KUNIVERSE:TIMEWARP:WARPTO(burn_start_time - 5).
+    KUNIVERSE:TIMEWARP:WARPTO(burn_start_time - 15).
     WAIT 1.
     WAIT UNTIL KUNIVERSE:TIMEWARP:RATE = 1.
     WAIT 0.2.
   }
 
+  // Real Fuels: start the ullage push 8 s early so the engines can light on time.
+  UNTIL burn_start_time - TIME:SECONDS <= 8 {
+    WAIT 0.1.
+  }
+  LOCAL ullage IS burn_ullage_start().
   WAIT UNTIL burn_start_time - TIME:SECONDS <= 1.
+  IF ullage AND NOT burn_all_settled() {
+    flog("Waiting for the propellant to settle; the burn will start late.").
+    burn_wait_settled(10).
+  }
   flog("Burning for " + ROUND(burn_time, 1) + " seconds.").
 
   execute_burn(nicenode, last_stage).

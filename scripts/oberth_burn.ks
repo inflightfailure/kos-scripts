@@ -31,6 +31,17 @@ DECLARE FUNCTION oberth_main {
     flog("Maneuver node has no delta-v. Nothing to do.").
     RETURN.
   }
+
+  // Real Fuels: each pass relights the engines, so check there are enough
+  // ignitions before removing the node.
+  LOCAL passes_needed IS CEILING(total_dv / max_dv_per_burn).
+  FOR eng IN burn_firing_engines() {
+    LOCAL left IS burn_ignitions_left(eng).
+    IF left >= 0 AND left < passes_needed {
+      flog(eng:TITLE + " has " + left + " ignition(s) left; " + passes_needed + " passes need " + passes_needed + ". Raise the per-pass limit or fly the node with RUN maneuver.").
+      RETURN.
+    }
+  }
   LOCAL unit_prograde IS man_node:PROGRADE / total_dv.
   LOCAL unit_normal IS man_node:NORMAL / total_dv.
   LOCAL unit_radial IS man_node:RADIALOUT / total_dv.

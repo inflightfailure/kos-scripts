@@ -4,6 +4,17 @@
 
 RUNONCEPATH("flightlog").
 
+// === orbit_rel_pos ===
+// Position of obj (a vessel or body orbiting central) relative to central at
+// universal time ut. KSP predicts a future position as the orbited body's
+// position NOW plus the predicted offset, so subtract central:POSITION, not
+// POSITIONAT(central, ut): that is where central itself will have moved to,
+// and the difference is off by central's own travel (9 km/s for Kerbin).
+FUNCTION orbit_rel_pos {
+  PARAMETER obj, ut, central.
+  RETURN POSITIONAT(obj, ut) - central:POSITION.
+}
+
 // === orbit_node_from_vector ===
 // Node at universal time ut whose burn equals dv_vec (a raw-frame vector, e.g.
 // a velocity difference from VELOCITYAT). ut must be in the current SOI.
@@ -11,7 +22,7 @@ FUNCTION orbit_node_from_vector {
   PARAMETER ut, dv_vec.
 
   LOCAL vel IS VELOCITYAT(SHIP, ut):ORBIT.
-  LOCAL pos IS POSITIONAT(SHIP, ut) - POSITIONAT(SHIP:BODY, ut).
+  LOCAL pos IS orbit_rel_pos(SHIP, ut, SHIP:BODY).
   LOCAL pro IS vel:NORMALIZED.
   LOCAL nrm IS VCRS(vel, pos):NORMALIZED.
   LOCAL rad IS VCRS(nrm, pro).

@@ -25,7 +25,7 @@ LOCAL tgt IS 0.
 // Position relative to the SOI body at universal time ut.
 FUNCTION rdv_rel_pos {
   PARAMETER what, ut.
-  RETURN POSITIONAT(what, ut) - POSITIONAT(BODY, ut).
+  RETURN orbit_rel_pos(what, ut, BODY).
 }
 
 // === rdv_match_planes ===

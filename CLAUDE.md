@@ -52,6 +52,13 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
   Add BODY:RADIUS for a radius.
 - POSITIONAT(orbitable, ut) and VELOCITYAT(orbitable, ut) are global functions,
   not ORBIT suffixes.
+- POSITIONAT(x, ut) is the orbited body's position NOW plus x's predicted offset.
+  For a position relative to a body use POSITIONAT(x, ut) - body:POSITION
+  (orbit_rel_pos in orbit_lib.ks), never minus POSITIONAT(body, ut): that is off
+  by the body's own travel (9 km/s for Kerbin). VELOCITYAT(x, ut):ORBIT is already
+  relative to the orbited body.
+- Real Fuels is installed with limited ignitions and ullage on: every engine start
+  uses an ignition and needs settled propellant (burn_* helpers in execute_burn.ks).
 - A user function with no explicit RETURN returns 0, so `success.` as the
   last line returns 0, not success.
 - TERMINAL:INPUT is a structure (GETCHAR, HASCHAR, CLEAR), not a prompt function.

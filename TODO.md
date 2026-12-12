@@ -64,12 +64,28 @@ demand; a throwaway version was used in December 2026.
 
 From "Munar Observatory", 80 km circular Kerbin orbit, `RUNPATH("transfer_planner", "Mun")`
 offered only 6,822–11,086 m/s transfers, all at the shortest flight time scanned
-(0.7 d = 0.6 × Hohmann). The real cost is about 860 m/s. The Python port of
-`lambert_solve` finds 860 m/s on the same geometry (same grid, 0.11° inclination), so the
-solver is fine and the inputs from kOS are suspect: `POSITIONAT`/`VELOCITYAT` of the ship
-and the Mun in direct mode, perhaps KSP's rotating frame below ~100 km.
+(0.7 d = 0.6 × Hohmann). The real cost is about 860 m/s.
 
-- [ ] In game, log `tp_evaluate`'s r1, v_dep and r2 for one point against
-  `SHIP:POSITION - BODY:POSITION`, `SHIP:VELOCITY:ORBIT` and the Mun's current position
-- [ ] Fix, then check a Mun transfer from 80 km and from above 100 km
-- [ ] Check whether interplanetary (ejection mode) is affected
+Cause: KSP predicts `POSITIONAT(x, ut)` as the orbited body's current position plus x's
+offset, but the scripts subtracted `POSITIONAT(body, ut)`, where the body will be. For
+Kerbin that's off by 9.3 km/s times the wait; simulating that error reproduces the bad
+numbers. Ejection-mode scans (central = Sun) were fine, but its burn-point refinement,
+`rendezvous` and `orbit_node_from_vector` were affected.
+
+- [x] Find the cause (2026-12-11)
+- [x] Fix: `orbit_rel_pos` in `orbit_lib.ks` (subtracts `body:POSITION`), used everywhere
+- [ ] Check in game: Mun transfer from 80 km should offer about 860 m/s
+- [ ] Check `rendezvous` and an interplanetary ejection node again
+
+## 9. Real Fuels: ignitions and ullage — OPEN
+
+Limited ignitions and ullage are on (`RealFuels/RealSettings.cfg`). `execute_burn.ks` reads
+"Ignitions Remaining" and "Propellant" from `ModuleEnginesRF`, refuses a burn with no
+ignitions, pushes forward with RCS until the propellant is stable before each ignition
+(starting 8 s before the burn), throttles to zero before staging, and stops instead of
+staging when an engine dies with fuel left. `oberth_burn` refuses if its passes need
+more ignitions than the engine has.
+
+- [ ] Check in game that the field names match (the log lists ignitions left per engine)
+- [ ] Check the RCS ullage push before a burn and after staging mid-burn
+- [ ] Check what happens when an engine has 0 ignitions

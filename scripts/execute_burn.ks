@@ -4,8 +4,115 @@
 // Steering must already be locked to the node; execute_maneuver_node does that.
 //
 // burn_time_for(dv, thrust, isp): how long a burn of dv takes across stages.
+//
+// Real Fuels: with limited ignitions and ullage simulation on (RealSettings.cfg),
+// each engine start uses one of a fixed number of ignitions, and fails if the
+// propellant isn't settled. burn_ullage_* push the ship forward with RCS to
+// settle it before an engine is lit. Stock engines skip all of this.
 
 RUNONCEPATH("flightlog").
+
+// === burn_firing_engines ===
+// Engines that are active and can produce thrust now.
+FUNCTION burn_firing_engines {
+  LOCAL firing IS LIST().
+  FOR eng IN SHIP:ENGINES {
+    IF eng:AVAILABLETHRUST > 0 AND NOT eng:FLAMEOUT {
+      firing:ADD(eng).
+    }
+  }
+  RETURN firing.
+}
+
+// === burn_ignitions_left ===
+// Real Fuels ignitions an engine has left, or -1 if unlimited or not Real Fuels.
+FUNCTION burn_ignitions_left {
+  PARAMETER eng.
+  IF NOT eng:HASMODULE("ModuleEnginesRF") {
+    RETURN -1.
+  }
+  LOCAL rf IS eng:GETMODULE("ModuleEnginesRF").
+  IF NOT rf:HASFIELD("ignitions remaining") {
+    RETURN -1.
+  }
+  RETURN ("" + rf:GETFIELD("ignitions remaining")):TONUMBER(-1). // "Unlimited" -> -1
+}
+
+// === burn_propellant_ok ===
+// TRUE unless a Real Fuels engine reports its propellant as risky or unstable.
+FUNCTION burn_propellant_ok {
+  PARAMETER eng.
+  IF NOT eng:HASMODULE("ModuleEnginesRF") {
+    RETURN TRUE.
+  }
+  LOCAL rf IS eng:GETMODULE("ModuleEnginesRF").
+  IF NOT rf:HASFIELD("propellant") {
+    RETURN TRUE.
+  }
+  LOCAL prop_status IS ("" + rf:GETFIELD("propellant")):TOUPPER().
+  RETURN NOT (prop_status:CONTAINS("UNSTABLE") OR prop_status:CONTAINS("RISKY")).
+}
+
+// === burn_all_settled ===
+FUNCTION burn_all_settled {
+  FOR eng IN burn_firing_engines() {
+    IF NOT burn_propellant_ok(eng) {
+      RETURN FALSE.
+    }
+  }
+  RETURN TRUE.
+}
+
+// === burn_check_ignitions ===
+// Log Real Fuels ignitions left; FALSE if an engine that must fire has none.
+FUNCTION burn_check_ignitions {
+  LOCAL ok IS TRUE.
+  FOR eng IN burn_firing_engines() {
+    LOCAL left IS burn_ignitions_left(eng).
+    IF left = 0 {
+      flog("No ignitions left on " + eng:TITLE + ".").
+      SET ok TO FALSE.
+    } ELSE IF left > 0 {
+      flog(eng:TITLE + ": " + left + " ignition(s) left; this burn uses one.").
+    }
+  }
+  RETURN ok.
+}
+
+// === burn_ullage_start ===
+// If any engine about to fire has unsettled propellant, push forward with RCS.
+// Returns TRUE if it did; call burn_ullage_stop once the engines are lit.
+FUNCTION burn_ullage_start {
+  IF burn_all_settled() {
+    RETURN FALSE.
+  }
+  IF SHIP:MODULESNAMED("ModuleRCSFX"):LENGTH + SHIP:MODULESNAMED("ModuleRCS"):LENGTH = 0 {
+    flog("WARNING: propellant isn't settled and there's no RCS to settle it. Igniting anyway.").
+    RETURN FALSE.
+  }
+  flog("Settling propellant with RCS.").
+  RCS ON.
+  SET SHIP:CONTROL:FORE TO 1.
+  RETURN TRUE.
+}
+
+// === burn_ullage_stop ===
+FUNCTION burn_ullage_stop {
+  SET SHIP:CONTROL:FORE TO 0.
+}
+
+// === burn_wait_settled ===
+// Wait up to max_wait seconds for the propellant to settle.
+FUNCTION burn_wait_settled {
+  PARAMETER max_wait.
+  LOCAL give_up IS TIME:SECONDS + max_wait.
+  UNTIL burn_all_settled() OR TIME:SECONDS > give_up {
+    WAIT 0.1.
+  }
+  IF NOT burn_all_settled() {
+    flog("WARNING: propellant still not settled after " + max_wait + " s. Igniting anyway.").
+  }
+}
 
 // === burn_time_for ===
 // Seconds to burn dv m/s: the current stage from its engines (thrust in kN,
@@ -51,6 +158,10 @@ DECLARE FUNCTION execute_burn {
     flog("No thrust available; burn skipped.").
     RETURN.
   }
+  IF NOT burn_check_ignitions() {
+    flog("Burn skipped.").
+    RETURN.
+  }
 
   // Scale physics warp with burn duration.
   LOCAL max_acc IS SHIP:AVAILABLETHRUST / SHIP:MASS.
@@ -72,16 +183,34 @@ DECLARE FUNCTION execute_burn {
     WAIT 1. // Allow physics to settle
   }
 
+  // execute_maneuver_node starts the ullage push before the burn; settle here
+  // too in case execute_burn is called on its own. Either way, keep pushing
+  // until the engines are lit.
+  LOCAL ullage IS SHIP:CONTROL:FORE > 0.
+  IF burn_ullage_start() {
+    SET ullage TO TRUE.
+    burn_wait_settled(10).
+  }
   LOCAL throttle_setting IS 1.
   LOCK THROTTLE TO throttle_setting.
+  IF ullage {
+    WAIT 1. // keep pushing until the engines are running
+    burn_ullage_stop().
+  }
 
   UNTIL burn_node:DELTAV:MAG < 0.1 {
     LOCAL remaining_dv IS burn_node:DELTAV:MAG.
     LOCAL remaining_fraction IS remaining_dv / orig_dv:MAG.
 
-    // A stage burned out: stage (one stage per pass, so a decoupler-only stage
-    // is followed by the engine stage), but not past the stages the burn needs.
+    // No thrust. If the stage is out of fuel, stage (one stage per pass, so a
+    // decoupler-only stage is followed by the engine stage), but not past the
+    // stages the burn needs. With fuel left it's an engine failure (a Real Fuels
+    // ignition or ullage failure, say): stop rather than drop a fuelled stage.
     IF SHIP:AVAILABLETHRUST <= 0 {
+      IF STAGE:DELTAV:CURRENT > 5 {
+        flog("Engines stopped with fuel left in stage " + STAGE:NUMBER + " (ignition failure?), " + ROUND(remaining_dv, 1) + " m/s to go. Stopping.").
+        BREAK.
+      }
       IF STAGE:NUMBER <= last_stage {
         flog("Out of thrust with " + ROUND(remaining_dv, 1) + " m/s left, and the burn wasn't planned to stage further. Stopping.").
         BREAK.
@@ -90,12 +219,29 @@ DECLARE FUNCTION execute_burn {
         SET KUNIVERSE:TIMEWARP:WARP TO 0.
         SET warp_rate TO 1.
       }
+      // Throttle to zero so the next engine doesn't light on staging before
+      // its propellant has settled.
+      SET throttle_setting TO 0.
       UNTIL STAGE:READY {
         WAIT 0.
       }
-      flog("Stage " + STAGE:NUMBER + " out of thrust: staging.").
+      flog("Stage " + STAGE:NUMBER + " out of fuel: staging.").
       STAGE.
       WAIT 0.5.
+      IF SHIP:AVAILABLETHRUST > 0 {
+        IF NOT burn_check_ignitions() {
+          BREAK.
+        }
+        LOCAL pushing IS burn_ullage_start().
+        IF pushing {
+          burn_wait_settled(15).
+        }
+        SET throttle_setting TO 1.
+        IF pushing {
+          WAIT 1.
+          burn_ullage_stop().
+        }
+      }
     }
 
     // Drop out of warp for fine control near the end.
@@ -127,6 +273,7 @@ DECLARE FUNCTION execute_burn {
   }
 
   // Cleanup: leave the throttle at zero when control returns to the pilot.
+  burn_ullage_stop().
   SET KUNIVERSE:TIMEWARP:WARP TO 0.
   SET KUNIVERSE:TIMEWARP:MODE TO "RAILS".
   UNLOCK THROTTLE.
