@@ -12,6 +12,7 @@ Tested with KSP 1.12.x and kOS 1.5.1.
 |------|--------------|
 | `scripts/` | kOS scripts (`.ks`). This folder *is* the kOS Archive volume (see Setup). |
 | `lore_generator/` | Python: import kerbals from a save into TinyDB, generate profiles with OpenAI, serve crew lore to `lore.ks`. |
+| `science_planner/` | Python + kRPC: pick a landing site for the science the vessel can still collect (see Science landing planner). |
 | `controller/` | `krpc_relay.py` (kRPC → USB serial) and Teensy sketches for the LCD, LED bar and dot-matrix displays. |
 | `tests/` | pytest checks of the kOS math, via Python ports of the `.ks` functions (see Testing). |
 | `cadquery/` | CadQuery models (and STEP/3MF exports) for the LED bar enclosure. |
@@ -108,6 +109,29 @@ Gitignored, kept locally: `lib_navball.ks` and `lib_num_to_formatted_str.ks` fro
 `createDragData.ks` from KSPTOT's Launch Vehicle Designer (`createDragData` also needs
 Ren0k's `dragProfile/` scripts, which aren't here).
 
+## Science landing planner
+
+`science_planner/landing_site.py` picks where to land on a body to collect the most
+landed science the active vessel hasn't got yet, and writes it to `scripts/landing_target.ks`
+(gitignored) for kOS. It needs KSP running with the kRPC server started (the kRPC mod in
+GameData must match the `krpc` Python package, 0.8.0).
+
+```sh
+venv/bin/python science_planner/landing_site.py Mun
+venv/bin/python science_planner/landing_site.py Mun --biome "Twin Craters"
+```
+
+It lists the vessel's experiments through kRPC (plus EVA report and surface sample if
+there's crew), saves the game as `science_planner.sfs` to read the science already
+collected (and deletes it again), samples the body's biome map (cached in
+`science_planner/cache/`), ranks the biomes by science left, and picks a flat spot at
+least 8 km inside the best biome, as near the equator as it can. In kOS,
+`RUNPATH("landing_target").` then defines `landing_target`, a lexicon with `body`,
+`biome`, `lat`, `lng`, `slope`, `science` and `experiments`.
+
+The kOS side (plane change, precision landing, running the experiments) isn't written yet:
+see TODO.md.
+
 ## Testing
 
 There's no offline kOS interpreter, so the scripts are tested by flying them. The math
@@ -120,6 +144,9 @@ propagator.
 venv/bin/pip install -r requirements-dev.txt
 venv/bin/python -m pytest tests
 ```
+
+`tests/test_science_planner.py` covers the science planner's save parsing, biome ranking and
+site choice with made-up data.
 
 When you change one of those `.ks` functions, change its port the same way, or the tests
 check old code.

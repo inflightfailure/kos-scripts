@@ -14,3 +14,7 @@ scripts/crew_convo.txt
 
 # Flight logs written by flightlog.ks
 scripts/logs/
+
+# science_planner: biome map cache and the target it writes for kOS
+science_planner/cache/
+scripts/landing_target.ks

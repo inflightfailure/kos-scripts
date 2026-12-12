@@ -1,9 +1,8 @@
-# Python tools: lore_generator/ and controller/krpc_relay.py
+# Python tools: lore_generator/, science_planner/ and controller/krpc_relay.py
 # Minimum versions are the ones last used with this repo. Installed on Python 3.14
 # (December 2026): openai 3.67, tinydb 4.9, krpc 0.8.0, pyserial 3.5.
-# The krpc client should match the kRPC server mod's version in KSP: pin it
-# (e.g. krpc==0.5.4) if you install an older kRPC mod.
+# The krpc client must match the kRPC mod in GameData (0.8.0, installed December 2026).
 openai>=1.82
 tinydb>=4.8
-krpc>=0.5.4
+krpc==0.8.0
 pyserial>=3.5

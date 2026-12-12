@@ -20,10 +20,8 @@ Roughly from fewest moving parts to most:
 
 ## 2. Hardware display: kRPC — OPEN
 
-The kRPC mod isn't installed in GameData, so `controller/krpc_relay.py` can't connect.
-
-- [ ] Reinstall the kRPC mod, and pin the Python `krpc` client to its version
-  (the venv has 0.8.0; the old venv had 0.5.4), or mark the display as on hold in the README
+- [x] Reinstall the kRPC mod (0.8.0, 2026-12-11) and pin the Python `krpc` client to it
+- [ ] Check `controller/krpc_relay.py` against the display with kRPC 0.8
 
 ## 3. Lore generator — OPEN
 
@@ -89,3 +87,19 @@ more ignitions than the engine has.
 - [ ] Check in game that the field names match (the log lists ignitions left per engine)
 - [ ] Check the RCS ullage push before a burn and after staging mid-burn
 - [ ] Check what happens when an engine has 0 ignitions
+
+## 10. Mun science landing mission — IN PROGRESS
+
+Land where the vessel can collect the most science it doesn't have yet. Mun first
+(no atmosphere), Real Fuels ignitions in mind (as few separate burns as possible).
+
+- [x] `science_planner/landing_site.py`: rank biomes by landed science left for the
+  vessel's experiments (save file + ModuleManager.ConfigCache), pick a flat site deep
+  inside the best one via kRPC, write `scripts/landing_target.ks`
+- [ ] Run it in game against the Mun (biome sampling speed, site sensible on the map)
+- [ ] kOS: plane change so the orbit passes over the site's latitude
+- [ ] kOS: precision powered landing at a lat/lng on an airless body (from `landksc`'s
+  powered landing), with few ignitions
+- [ ] kOS: run the experiments once landed
+- [ ] kOS mission script: transfer, capture, plane change, land, science
+

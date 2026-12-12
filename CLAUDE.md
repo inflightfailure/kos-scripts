@@ -18,6 +18,7 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
                    RUNONCEPATH them. scripts/logs/ holds flight logs (gitignored).
                    scripts/boot/ is the (empty) boot folder.
 - lore_generator/  Python: kerbals.json TinyDB, OpenAI profiles, lore watcher for lore.ks
+- science_planner/ Python + kRPC: landing site for uncollected science -> scripts/landing_target.ks
 - controller/      krpc_relay.py and Teensy sketches for the hardware display
 - tests/           pytest: Python ports of the kOS math (kos_ports.py) + checks
 - cadquery/, fritzing/, fonts/  Display enclosure CAD and wiring
