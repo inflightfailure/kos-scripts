@@ -7,10 +7,14 @@
 //
 // Real Fuels: with limited ignitions and ullage simulation on (RealSettings.cfg),
 // each engine start uses one of a fixed number of ignitions, and fails if the
-// propellant isn't settled. burn_ullage_* push the ship forward with RCS to
-// settle it before an engine is lit. Stock engines skip all of this.
+// propellant isn't settled. kOS reads both (Engine:IGNITIONS, :FUELSTABILITY);
+// burn_ullage_* push the ship forward with RCS to settle the propellant before
+// an engine is lit. Stock engines report unlimited ignitions and stable fuel.
 
 RUNONCEPATH("flightlog").
+
+// RCS state before burn_ullage_start turned RCS on ("unset" when it hasn't).
+GLOBAL burn_rcs_was IS "unset".
 
 // === burn_firing_engines ===
 // Engines that are active and can produce thrust now.
@@ -28,29 +32,15 @@ FUNCTION burn_firing_engines {
 // Real Fuels ignitions an engine has left, or -1 if unlimited or not Real Fuels.
 FUNCTION burn_ignitions_left {
   PARAMETER eng.
-  IF NOT eng:HASMODULE("ModuleEnginesRF") {
-    RETURN -1.
-  }
-  LOCAL rf IS eng:GETMODULE("ModuleEnginesRF").
-  IF NOT rf:HASFIELD("ignitions remaining") {
-    RETURN -1.
-  }
-  RETURN ("" + rf:GETFIELD("ignitions remaining")):TONUMBER(-1). // "Unlimited" -> -1
+  RETURN eng:IGNITIONS.
 }
 
 // === burn_propellant_ok ===
-// TRUE unless a Real Fuels engine reports its propellant as risky or unstable.
+// TRUE if the engine's propellant is settled enough to light reliably (Real
+// Fuels' "Stable" or better). Stock engines always report 1.
 FUNCTION burn_propellant_ok {
   PARAMETER eng.
-  IF NOT eng:HASMODULE("ModuleEnginesRF") {
-    RETURN TRUE.
-  }
-  LOCAL rf IS eng:GETMODULE("ModuleEnginesRF").
-  IF NOT rf:HASFIELD("propellant") {
-    RETURN TRUE.
-  }
-  LOCAL prop_status IS ("" + rf:GETFIELD("propellant")):TOUPPER().
-  RETURN NOT (prop_status:CONTAINS("UNSTABLE") OR prop_status:CONTAINS("RISKY")).
+  RETURN eng:FUELSTABILITY >= 0.95.
 }
 
 // === burn_all_settled ===
@@ -90,15 +80,61 @@ FUNCTION burn_ullage_start {
     flog("WARNING: propellant isn't settled and there's no RCS to settle it. Igniting anyway.").
     RETURN FALSE.
   }
-  flog("Settling propellant with RCS.").
+  LOCAL fuel IS burn_rcs_propellant().
+  IF fuel[1] > 0 AND fuel[0] < 0.01 * fuel[1] {
+    flog("WARNING: propellant isn't settled and the RCS is out of propellant. Igniting anyway.").
+    RETURN FALSE.
+  }
+  flog("Settling propellant with RCS (" + burn_rcs_text() + ").").
+  IF burn_rcs_was = "unset" {
+    SET burn_rcs_was TO RCS.
+  }
   RCS ON.
   SET SHIP:CONTROL:FORE TO 1.
   RETURN TRUE.
 }
 
 // === burn_ullage_stop ===
+// Stop the push and put RCS back the way it was before burn_ullage_start, so
+// steering doesn't keep firing RCS (and draining it) for the rest of the burn.
 FUNCTION burn_ullage_stop {
   SET SHIP:CONTROL:FORE TO 0.
+  IF burn_rcs_was <> "unset" {
+    SET RCS TO burn_rcs_was.
+    SET burn_rcs_was TO "unset".
+  }
+}
+
+// === burn_rcs_propellant ===
+// LIST(amount, capacity) of the propellant the ship's RCS thrusters can draw
+// on (units summed over propellant types; thrusters share a pool, so each
+// type is counted once).
+FUNCTION burn_rcs_propellant {
+  LOCAL seen IS LEXICON().
+  FOR thruster IN SHIP:RCS {
+    FOR prop IN thruster:CONSUMEDRESOURCES:VALUES {
+      IF NOT seen:HASKEY(prop:NAME) OR seen[prop:NAME][1] < prop:CAPACITY {
+        SET seen[prop:NAME] TO LIST(prop:AMOUNT, prop:CAPACITY).
+      }
+    }
+  }
+  LOCAL amount IS 0.
+  LOCAL cap IS 0.
+  FOR v IN seen:VALUES {
+    SET amount TO amount + v[0].
+    SET cap TO cap + v[1].
+  }
+  RETURN LIST(amount, cap).
+}
+
+// === burn_rcs_text ===
+// "RCS 412/610 (68%)" for logs, or "no RCS".
+FUNCTION burn_rcs_text {
+  LOCAL fuel IS burn_rcs_propellant().
+  IF fuel[1] <= 0 {
+    RETURN "no RCS".
+  }
+  RETURN "RCS " + ROUND(fuel[0]) + "/" + ROUND(fuel[1]) + " (" + ROUND(100 * fuel[0] / fuel[1]) + "%)".
 }
 
 // === burn_wait_settled ===

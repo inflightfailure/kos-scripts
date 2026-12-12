@@ -96,5 +96,5 @@ DECLARE FUNCTION execute_maneuver_node {
 
   UNLOCK STEERING.
   REMOVE nicenode.
-  flog("Maneuver complete.").
+  flog("Maneuver complete (" + burn_rcs_text() + ").").
 }

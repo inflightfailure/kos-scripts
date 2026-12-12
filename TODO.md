@@ -78,15 +78,21 @@ numbers. Ejection-mode scans (central = Sun) were fine, but its burn-point refin
 ## 9. Real Fuels: ignitions and ullage — OPEN
 
 Limited ignitions and ullage are on (`RealFuels/RealSettings.cfg`). `execute_burn.ks` reads
-"Ignitions Remaining" and "Propellant" from `ModuleEnginesRF`, refuses a burn with no
+kOS's `Engine:IGNITIONS` and `Engine:FUELSTABILITY` (kOS 1.5 supports Real Fuels), refuses a burn with no
 ignitions, pushes forward with RCS until the propellant is stable before each ignition
 (starting 8 s before the burn), throttles to zero before staging, and stops instead of
 staging when an engine dies with fuel left. `oberth_burn` refuses if its passes need
 more ignitions than the engine has.
 
-- [ ] Check in game that the field names match (the log lists ignitions left per engine)
+- [ ] Check in game that ignitions left are logged per engine
 - [ ] Check the RCS ullage push before a burn and after staging mid-burn
 - [ ] Check what happens when an engine has 0 ignitions
+- [x] RCS left on after the ullage push burned all the hydrazine on steering during the
+  first `land_at` flight (2026-12-11): `burn_ullage_stop` now puts RCS back as it was, and
+  burns log RCS propellant left
+- [ ] The LV-601-4's Real Fuels module has `includeinDVCalcs = False` (seen via kRPC):
+  check `STAGE:DELTAV:CURRENT` isn't 0 on that stage. If it is, `burn_time_for` falls
+  back to one stage, but `execute_burn` can't tell burnout from an engine failure
 
 ## 10. Mun science landing mission — IN PROGRESS
 
@@ -99,9 +105,27 @@ Land where the vessel can collect the most science it doesn't have yet. Mun firs
 - [x] Run it in game against the Mun (2026-12-11): 1° biome map in 19 s; 11 biomes tie at
   968 science, so near-ties are broken by site quality. Picked Farside Crater, 0.5°, -58.5°,
   24 km inside the biome, slope 3.8°
-- [ ] kOS: plane change so the orbit passes over the site's latitude
-- [ ] kOS: precision powered landing at a lat/lng on an airless body (from `landksc`'s
-  powered landing), with few ignitions
-- [ ] kOS: run the experiments once landed
-- [ ] kOS mission script: transfer, capture, plane change, land, science
+- [x] kOS: `land_at.ks`: plane change (only if the track misses the site by > 2.5 km),
+  deorbit burn with periapsis where braking starts (allowing for the Mun's rotation), one
+  braking burn to touchdown; 2-3 ignitions. Guidance tuned in a 3D simulation
+  (`tests/test_land_guidance.py`)
+- [x] kOS: `science_run.ks` runs the experiments once landed
+- [x] kOS: `science_landing.ks`: transfer (checks the whole delta-v budget first), approach
+  correction, capture into a circular orbit, `land_at`, `science_run`
+- [x] First `land_at` flight (2026-12-11, 256 km orbit): landed on the site, but braked
+  from 100 km out at 2.3 m/s² (the Mun's curvature counted as height), hovered at the
+  50 m gate wobbling with RCS on, and ran out of propellant and hydrazine; then an
+  Infinity error when thrust hit 0. Fixed: braking timed for orbital fall, RCS restored
+  after ullage, looser gate hold, larger delta-v estimate rechecked before the deorbit
+  burn, stop cleanly on no thrust, physics warp on the coast and braking burn
+- [ ] Fly the fixed `land_at` (quicksave in Mun orbit first). Check the log: braking start
+  distance and time (the simulation says about 55 km and 190 s, against 100 km and
+  about 290 s on the first flight), fastest turn (needs 6°/s+), RCS left, touchdown
+  distance and delta-v left
+- [ ] Check the site prediction allows for the Mun's rotation the right way round: braking
+  should start about where the log says, not 20 km off
+- [ ] Check `science_run` runs the Munar Observatory's experiments (and which it can't)
+- [ ] Fly `science_landing` from Kerbin orbit with a ship that has the delta-v
+- [ ] Munar Observatory: about 1,300 m/s left in its last stage (Kerbin orbit,
+  2026-12-11); the trip needs about 1,900 (transfer 860, capture 300, landing 720)
 

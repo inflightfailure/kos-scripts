@@ -8,6 +8,8 @@ When you change one of these .ks functions, change its port the same way:
   lambert_stumpff, lambert_solve, lambert_refine  scripts/lambert.ks
   ejection_burn_angle                          tp_place_ejection, scripts/transfer_planner.ks
   burn_time_for                                scripts/execute_burn.ks
+  la_braking_decel, la_guidance, la_steer,     scripts/land_at.ks
+  la_throttle
 
 The vectors are numpy arrays. kOS's VCRS is left-handed (KSP's frame); the
 tests run with both handednesses where it matters.
@@ -229,6 +231,101 @@ def burn_time_for(dv, thrust, isp, mass, stage_number, stage_dv, stage_data):
             left -= use
         n -= 1
     return t, n + 1, max(0, left)
+
+
+# === land_at.ks: powered-descent guidance ===
+# Constants as in land_at.ks's Tuning block.
+LA_GATE = 50.0
+LA_TOUCH = 1.5
+LA_K_H = 0.6
+LA_K_V = 0.15
+LA_TAU = 1.5
+LA_LEAD = 1.1
+LA_FALL_MARGIN = 1.1
+
+
+def VXCL(u, v):
+    """kOS VXCL(u, v): v without its component along u."""
+    return v - np.dot(v, u) / np.dot(u, u) * u
+
+
+def MAG(v):
+    return float(np.linalg.norm(v))
+
+
+def NORMALIZED(v):
+    n = MAG(v)
+    return v / n if n > 0 else v * 0
+
+
+def la_braking_decel(v_h, h_go, a_max, g, r):
+    fall = max(0.05, g / 2 - v_h ** 2 / (4 * r))
+    t_brake = LA_FALL_MARGIN * math.sqrt(max(0, h_go) / fall)
+    return min(LA_K_H * a_max, v_h / max(t_brake, 1))
+
+
+def la_guidance(rel, upv, vel, h, a_max, g, st, clear_h):
+    rel_h = VXCL(upv, rel)
+    d = MAG(rel_h)
+    v_v = np.dot(vel, upv)
+    v_h = VXCL(upv, vel)
+    a_hb = st["a_hb"]
+    a_vb = LA_K_V * (a_max - g)
+    dir_h = np.zeros(3)
+    if d > 0.01:
+        dir_h = rel_h / d
+    if d < 30 and h < LA_GATE * 1.5:
+        st["terminal"] = True
+    v_h_des = np.zeros(3)
+    v_v_des = 0
+    ff = np.zeros(3)
+    tau_h = LA_TAU
+    if st["terminal"]:
+        v_h_des = rel_h * 0.15
+        if MAG(v_h_des) > 3:
+            v_h_des = NORMALIZED(v_h_des) * 3
+        v_v_des = -max(LA_TOUCH, min(5, h * 0.2))
+        if (MAG(v_h) > 2 or d > 10) and h > 2 and h < LA_GATE:
+            v_v_des = (LA_GATE - h) * 0.2
+        tau_h = 3
+    else:
+        sp = math.sqrt(2 * a_hb * d)
+        v_h_des = dir_h * sp
+        ff = -dir_h * a_hb * max(0, min(1.5, np.dot(v_h, dir_h) / max(sp, 1)))
+        t_go = max(3, 2 * d / max(MAG(v_h), 0.5))
+        h_go = h - LA_GATE
+        prof = -math.sqrt(2 * a_vb * max(0, h_go))
+        v_v_des = min(0, max(-2 * h_go / t_go, prof))
+        if clear_h < h - 20 and clear_h < 150 + v_v ** 2 / (2 * a_vb):
+            v_v_des = max(v_v_des, min(10, (150 - clear_h) * 0.2))
+    a = (v_h_des - v_h) / tau_h + upv * ((v_v_des - v_v) / LA_TAU + g) + ff
+    if np.dot(a, upv) < 0:
+        a = VXCL(upv, a)
+    if st["terminal"]:
+        a_up = np.dot(a, upv)
+        a_hz = VXCL(upv, a)
+        if MAG(a_hz) > 0.3 * a_up:
+            a = upv * a_up + a_hz * (0.3 * a_up / MAG(a_hz))
+    return a
+
+
+def la_steer(a, upv, vel, h, g, a_max):
+    a_up = np.dot(a, upv)
+    a_hz = VXCL(upv, a)
+    v_v = np.dot(vel, upv)
+    need = 0
+    if v_v < 0:
+        need = v_v ** 2 / (2 * max(h, 10)) + g
+    plan = LA_K_V * (a_max - g) + g
+    urgency = min(1, max(0, (need / plan - 0.5) / 0.5))
+    lean = g * max(0, 1 - MAG(a) / (0.25 * a_max))
+    return NORMALIZED(a_hz + upv * max(a_up + lean, need * urgency))
+
+
+def la_throttle(a, face_v, steer_dir, a_max, min_thr):
+    if VANG(face_v, steer_dir) > 20:
+        return min_thr
+    return min(1, max(min_thr, np.dot(a, face_v) / a_max))
 
 
 # === Reference propagator ===

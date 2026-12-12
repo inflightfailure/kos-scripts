@@ -74,7 +74,9 @@ This repo contains KerboScript (.ks) files for kOS in Kerbal Space Program.
   (Claude: use getDiagnostics). Its "unable to find suffix" hints are usually
   false alarms on untyped parameters; check suffixes against ../KOS/src instead.
 - Pure math is checked offline: tests/kos_ports.py ports true_anomaly.ks, lambert.ks
-  (lambert_solve, lambert_refine), execute_burn.ks (burn_time_for) and the tp_place_ejection geometry line for line; run `venv/bin/python -m pytest tests`.
+  (lambert_solve, lambert_refine), execute_burn.ks (burn_time_for), the tp_place_ejection
+  geometry and land_at.ks's descent guidance (la_braking_decel, la_guidance, la_steer,
+  la_throttle, flown in tests/test_land_guidance.py) line for line; run `venv/bin/python -m pytest tests`.
   Changing one of those .ks functions means changing its port too.
 - The VS Code language server doesn't notice files changed from the shell, so its
   diagnostics go stale after a Bash/Python edit.

@@ -72,6 +72,9 @@ they use assume those nodes get flown.
 | `spiral_out.ks` | `RUN spiral_out.` | Low-thrust escape: burn an arc around periapsis each orbit until escaping, then coast out of the SOI. Flies through safe moon encounters, corrects dangerous ones. |
 | `main_transfer.ks` | `RUN main_transfer.` (Duna) or `RUNPATH("main_transfer", "Eve").` | Chemical boost (`boost_burn`), stage to the ion engines, `spiral_out`, then `transfer_planner` from solar orbit. `RUNPATH("main_transfer", "Duna", FALSE)` skips the chemical boost. |
 | `landksc.ks` | `RUN landksc.` | From a low equatorial Kerbin orbit: time the deorbit burn with the Trajectories mod, trim the landing point before entry, then land on parachutes or with a powered landing. |
+| `land_at.ks` | `RUNPATH("land_at").` or `RUNPATH("land_at", lat, lng).` | From a low circular orbit around an airless body: precision powered landing at the site in `landing_target.ks` (or the latitude and longitude given). Plane change if the orbit passes more than 2.5 km from the site, a deorbit burn that puts periapsis where braking should start, then one braking burn to touchdown. See Precision landing. |
+| `science_run.ks` | `RUN science_run.` or `RUNPATH("science_run", TRUE).` | Run every stock or DMagic experiment that works here and holds no data, and log what each found. `TRUE` also transmits. EVA reports and surface samples need a kerbal. |
+| `science_landing.ks` | `RUN science_landing.` (Mun) or `RUNPATH("science_landing", "Minmus").` | From a parking orbit around the parent planet: plan the transfer and check the delta-v for the whole trip before burning, fly it, fix the approach periapsis if needed, capture into a circular orbit, `land_at`, `science_run`. Run it again to resume after an interruption. |
 | `eve_constellation.ks` | `RUN eve_constellation.` | Release satellites one per `STAGE` into evenly spaced slots of one circular orbit (default 3 at 1000 km), using resonant phasing orbits. The kOS CPU must be on the carrier. |
 
 `rendezvous`, `dock`, `transfer_planner`, `boost_burn`, `spiral_out`, `main_transfer`,
@@ -79,6 +82,9 @@ they use assume those nodes get flown.
 and haven't been flown yet; `capture`, `ap-pe` and `circularize` were reworked on top of
 `orbit_lib` at the same time. The Lambert solver and the ejection geometry were checked
 numerically against a simulated two-body orbit; the rest needs in-game testing.
+`science_run` and `science_landing` (December 2026) haven't been flown yet. `land_at`
+flew once (2026-12-11): it landed on the site but used up all its propellant and RCS
+hydrazine on the way down; the causes are fixed and the fixed version hasn't flown yet.
 
 Removed in December 2026 because other scripts cover them: `spiral_new` (use
 `spiral_out`), `plan_duna_transfer` and `low_thrust_duna` (one-line wrappers; use the
@@ -129,14 +135,44 @@ least 8 km inside the best biome, as near the equator as it can. In kOS,
 `RUNPATH("landing_target").` then defines `landing_target`, a lexicon with `body`,
 `biome`, `lat`, `lng`, `slope`, `science` and `experiments`.
 
-The kOS side (plane change, precision landing, running the experiments) isn't written yet:
-see TODO.md.
+`science_landing.ks` flies the whole trip from there; `land_at.ks` and `science_run.ks`
+do the landing and the experiments on their own.
+
+### Precision landing
+
+`land_at.ks` needs an airless body, a near-circular orbit at least 7 km above the site,
+an engine that can throttle below hover thrust at landing mass, and a TWR of at least 1.5
+at the site, and a ship that turns at 6°/s or better (the flight log reports the fastest
+turn seen). It checks these first, and also the delta-v (the deorbit burn plus 1.2 times
+the speed at periapsis plus 120 m/s, checked again once the deorbit burn is planned) and
+the Real Fuels ignitions it needs: two, or three with a plane change. If it's stopped
+after the deorbit burn, running it again picks up the descent.
+
+1. **Plane change**, only if the ground track passes more than 2.5 km from the site: a
+   quarter orbit before the next pass, tilting the orbit to pass over the site one orbit
+   later.
+2. **Deorbit burn**: lowers periapsis to 5 km above the site (2 km above the highest
+   terrain on the last 60 km of the approach, if that's higher), placed where braking
+   should start. The Mun turns about 6° per low orbit, so the site's position is
+   predicted for the landing time.
+3. **Braking**: one burn to touchdown. The throttle never goes to zero, which would shut
+   a Real Fuels engine down. The guidance is a velocity field: horizontal speed toward the
+   site on a constant-deceleration profile, a descent paced to reach 50 m above the site
+   as the horizontal speed runs out, then a slow vertical descent at 1.5 m/s. It looks
+   8 s ahead for terrain higher than the site and stops descending if it gets within
+   150 m. Gear goes down below 1000 m. Braking is timed so the ship has time to fall to
+   the site while slowing, counting that near orbital speed it hardly falls (the first
+   flight braked too gently, from 100 km out, because it counted the Mun's curvature as
+   height). Physics warp (3x) runs on the coast to braking and on the long braking
+   burn, never near the site. RCS is only on for the ullage push and is put back as it
+   was, so steering doesn't burn the hydrazine; the log reports RCS propellant at the
+   start of braking, at the 50 m gate and on landing.
 
 ## Testing
 
 There's no offline kOS interpreter, so the scripts are tested by flying them. The math
 can be checked offline: `tests/kos_ports.py` holds Python ports of `true_anomaly.ks`,
-`lambert.ks` (solver and refine search), `burn_time_for` in `execute_burn.ks` and the ejection geometry in `transfer_planner.ks`, written line for line
+`lambert.ks` (solver and refine search), `burn_time_for` in `execute_burn.ks`, the ejection geometry in `transfer_planner.ks` and the descent guidance in `land_at.ks`, written line for line
 with kOS's degree-based trig, and the tests check them against an independent orbit
 propagator.
 
@@ -144,6 +180,12 @@ propagator.
 venv/bin/pip install -r requirements-dev.txt
 venv/bin/python -m pytest tests
 ```
+
+`tests/test_land_guidance.py` flies `land_at`'s descent guidance (ported as `la_*` in
+`kos_ports.py`) in a 3D simulation of the Mun with slow turning, throttle lag, a slow kOS
+loop, low thrust, minimum throttle, a ridge on the approach and the first flight's
+256 km orbit, plus 20 random approaches (turn rates 6-15°/s), and checks each case lands
+within 10 m at under 2.5 m/s. Below about 5°/s the guidance can't keep up.
 
 `tests/test_science_planner.py` covers the science planner's save parsing, biome ranking and
 site choice with made-up data.
