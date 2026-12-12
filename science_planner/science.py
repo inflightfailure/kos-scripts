@@ -202,3 +202,26 @@ def choose_site(grid, lats, lngs, biome, radius, height_fn,
         if best is None or s < best["slope"]:
             best = site
     return best
+
+
+def pick_landing(ranking, site_fn, min_depth, tolerance=0.95):
+    """Choose among the biomes within `tolerance` of the most science left the
+    one with the best site: deep enough inside its biome first, then nearest
+    the equator, then most science. site_fn(biome) -> choose_site's dict or None.
+
+    Returns (biome, total, per_exp, site), or None if no candidate has a site.
+    """
+    if not ranking or ranking[0][1] <= 0:
+        return None
+    top = ranking[0][1]
+    best, best_key = None, None
+    for biome, total, per_exp in ranking:
+        if total < tolerance * top:
+            break
+        site = site_fn(biome)
+        if site is None:
+            continue
+        key = (site["depth"] < min_depth, abs(site["lat"]), -total)
+        if best_key is None or key < best_key:
+            best, best_key = (biome, total, per_exp, site), key
+    return best

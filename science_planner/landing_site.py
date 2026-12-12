@@ -147,20 +147,29 @@ def main():
     for biome, total, _ in ranking:
         print(f"  {total:7.1f}  {biome}")
 
+    min_depth = args.min_depth * 1000
+
+    def site_for(biome):
+        return science.choose_site(grid, lats, lngs, biome, body.equatorial_radius,
+                                   body.surface_height, min_depth=min_depth)
+
     if args.biome:
         chosen = next((r for r in ranking if r[0].lower() == args.biome.lower()), None)
         if chosen is None:
             sys.exit(f"No biome called {args.biome} on {body.name}.")
+        site = site_for(chosen[0])
+        if site is None:
+            sys.exit(f"{chosen[0]} doesn't show up on the {args.step:g}° grid; try a smaller --step.")
+        picked = (*chosen, site)
     else:
-        chosen = ranking[0]
-    biome, total, per_exp = chosen
+        # Near-ties are common (biomes never landed in all score the same), so
+        # among the biomes within 5% of the best, take the best landing site.
+        picked = science.pick_landing(ranking, site_for, min_depth)
+        if picked is None:
+            sys.exit(f"Nothing left to collect on {body.name} with these experiments.")
+    biome, total, per_exp, site = picked
     if total <= 0.05:
         sys.exit(f"Nothing left to collect in {biome} with these experiments.")
-
-    site = science.choose_site(grid, lats, lngs, biome, body.equatorial_radius,
-                               body.surface_height, min_depth=args.min_depth * 1000)
-    if site is None:
-        sys.exit(f"{biome} doesn't show up on the {args.step:g}° grid; try a smaller --step.")
     write_target(body.name, biome, site, total, per_exp)
 
     print(f"\nLanding site: {biome}, lat {site['lat']:.2f}, lng {site['lng']:.2f}, "

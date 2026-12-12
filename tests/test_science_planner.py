@@ -128,3 +128,18 @@ def test_choose_site_prefers_flat_ground_near_the_equator():
     assert abs(site["lat"]) < 2
     assert site["lng"] > 0 and site["slope"] < 1
     assert science.choose_site(grid, lats, lngs, "C", 200000.0, height) is None
+
+
+def test_pick_landing_breaks_ties_by_site():
+    ranking = [("Narrow", 100.0, {}), ("Wide North", 99.0, {}), ("Wide South", 98.0, {}),
+               ("Poor", 50.0, {})]
+    sites = {
+        "Narrow": {"lat": 0.5, "lng": 0, "depth": 3000, "slope": 1},
+        "Wide North": {"lat": 30.5, "lng": 0, "depth": 20000, "slope": 1},
+        "Wide South": {"lat": -10.5, "lng": 0, "depth": 15000, "slope": 1},
+        "Poor": {"lat": 0.0, "lng": 0, "depth": 90000, "slope": 0},
+    }
+    biome, total, _, site = science.pick_landing(ranking, sites.get, min_depth=8000)
+    # Deep enough beats shallow; then nearer the equator; "Poor" is outside 5%.
+    assert biome == "Wide South" and site["lat"] == -10.5
+    assert science.pick_landing([("X", 0.0, {})], sites.get, 8000) is None

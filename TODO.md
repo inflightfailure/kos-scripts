@@ -96,7 +96,9 @@ Land where the vessel can collect the most science it doesn't have yet. Mun firs
 - [x] `science_planner/landing_site.py`: rank biomes by landed science left for the
   vessel's experiments (save file + ModuleManager.ConfigCache), pick a flat site deep
   inside the best one via kRPC, write `scripts/landing_target.ks`
-- [ ] Run it in game against the Mun (biome sampling speed, site sensible on the map)
+- [x] Run it in game against the Mun (2026-12-11): 1° biome map in 19 s; 11 biomes tie at
+  968 science, so near-ties are broken by site quality. Picked Farside Crater, 0.5°, -58.5°,
+  24 km inside the biome, slope 3.8°
 - [ ] kOS: plane change so the orbit passes over the site's latitude
 - [ ] kOS: precision powered landing at a lat/lng on an airless body (from `landksc`'s
   powered landing), with few ignitions
