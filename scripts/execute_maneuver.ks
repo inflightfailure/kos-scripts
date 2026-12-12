@@ -1,6 +1,7 @@
 // execute_maneuver.ks
 // execute_maneuver_node(node): point at the node, warp to it, burn, remove it.
-// Burn time comes from the Tsiolkovsky equation so the burn is centred on the node.
+// The burn starts when the first half of its delta-v would be done by the node
+// time, counting the stages it needs; execute_burn stages as each burns out.
 //
 // This is a library: running it on its own only defines the function.
 //
@@ -12,15 +13,14 @@
 //   RUNONCEPATH("execute_maneuver").
 //   execute_maneuver_node(NEXTNODE).
 //
-// Needs an active engine (staged, with fuel). The throttle is left at zero.
+// Needs an active engine (staged, with fuel). Stages during the burn only as far
+// as the burn needs (stock KSP's stage delta-v). The throttle is left at zero.
 
 RUNONCEPATH("execute_burn").
 RUNONCEPATH("flightlog").
 
 DECLARE FUNCTION execute_maneuver_node {
   PARAMETER nicenode.
-
-  LOCAL g0 IS 9.80665. // Standard gravity; Isp is defined against it on every body
 
   IF SAS {
     SAS OFF.
@@ -55,15 +55,20 @@ DECLARE FUNCTION execute_maneuver_node {
   WAIT UNTIL VANG(SHIP:FACING:VECTOR, nicenode:BURNVECTOR) < 1.
   flog("Ship aligned with maneuver node.").
 
-  // Burn time from the rocket equation, using the average mass during the burn.
+  // Burn time across the stages the burn needs; start so that half the
+  // delta-v is done at the node.
   LOCAL delta_v IS nicenode:DELTAV:MAG.
-  LOCAL m0 IS SHIP:MASS.
-  LOCAL mf IS m0 / CONSTANT:E ^ (delta_v / (isp * g0)).
-  LOCAL accel IS total_thrust / ((m0 + mf) / 2).
-  LOCAL burn_time IS delta_v / accel.
-
-  // Burn starts half the burn time before the node
-  LOCAL burn_start_time IS nicenode:TIME - (burn_time / 2).
+  LOCAL full IS burn_time_for(delta_v, total_thrust, isp).
+  LOCAL half IS burn_time_for(delta_v / 2, total_thrust, isp).
+  LOCAL burn_time IS full[0].
+  LOCAL last_stage IS full[1].
+  IF full[2] > 0.1 {
+    flog("WARNING: the ship has about " + ROUND(full[2]) + " m/s less than this node needs (stock delta-v).").
+  }
+  IF last_stage < STAGE:NUMBER {
+    flog("Burn uses stages " + STAGE:NUMBER + " to " + last_stage + "; staging as each burns out.").
+  }
+  LOCAL burn_start_time IS nicenode:TIME - half[0].
 
   // Timewarp to just before burn start
   IF burn_start_time - TIME:SECONDS > 30 {
@@ -76,7 +81,7 @@ DECLARE FUNCTION execute_maneuver_node {
   WAIT UNTIL burn_start_time - TIME:SECONDS <= 1.
   flog("Burning for " + ROUND(burn_time, 1) + " seconds.").
 
-  execute_burn(nicenode).
+  execute_burn(nicenode, last_stage).
 
   UNLOCK STEERING.
   REMOVE nicenode.

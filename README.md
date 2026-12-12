@@ -45,8 +45,8 @@ Libraries (load with `RUNONCEPATH`, they only define functions):
 
 | Script | Provides |
 |--------|----------|
-| `execute_maneuver.ks` | `execute_maneuver_node(node)`: align, warp to the burn, burn centred on the node (Tsiolkovsky burn time), remove the node. |
-| `execute_burn.ks` | `execute_burn(node)`: the burn itself, with physics warp for long burns and throttle-down at the end. |
+| `execute_maneuver.ks` | `execute_maneuver_node(node)`: align, warp to the burn, start it so half the delta-v is done at the node (counting the stages it needs), burn, remove the node. |
+| `execute_burn.ks` | `execute_burn(node, last_stage)`: the burn itself, with physics warp for long burns, staging as stages burn out (down to `last_stage`) and throttle-down at the end. `burn_time_for(dv, thrust, isp)`: burn time across stages, from stock KSP's stage delta-v. |
 | `orbit_lib.ks` | `orbit_node_from_vector(ut, dv_vector)`, `orbit_apsis_node("ap"/"pe", alt)` and `orbit_circularize_node("ap"/"pe")`. Each adds the node and returns it. |
 | `lambert.ks` | `lambert_solve(r1, r2, tof, mu, h_ref)`: velocities for the orbit from r1 to r2 in `tof` seconds (single revolution). `lambert_scan` and `lambert_refine`: grid search and pattern search over departure and flight times for a cost function you pass as a delegate (used by `rendezvous` and `transfer_planner`). |
 | `safe_dv.ks` | `safe_boost_dv(dv_cap, max_ap_alt)` and `safe_encounter_ok(orbit, min_pe)` (is the next moon/planet encounter clear of the surface and atmosphere?). |
@@ -112,7 +112,7 @@ Ren0k's `dragProfile/` scripts, which aren't here).
 
 There's no offline kOS interpreter, so the scripts are tested by flying them. The math
 can be checked offline: `tests/kos_ports.py` holds Python ports of `true_anomaly.ks`,
-`lambert.ks` (solver and refine search) and the ejection geometry in `transfer_planner.ks`, written line for line
+`lambert.ks` (solver and refine search), `burn_time_for` in `execute_burn.ks` and the ejection geometry in `transfer_planner.ks`, written line for line
 with kOS's degree-based trig, and the tests check them against an independent orbit
 propagator.
 

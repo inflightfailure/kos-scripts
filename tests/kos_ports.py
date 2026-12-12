@@ -7,6 +7,7 @@ When you change one of these .ks functions, change its port the same way:
   time_at_true_anomaly, true_anomaly_at_time  scripts/true_anomaly.ks
   lambert_stumpff, lambert_solve, lambert_refine  scripts/lambert.ks
   ejection_burn_angle                          tp_place_ejection, scripts/transfer_planner.ks
+  burn_time_for                                scripts/execute_burn.ks
 
 The vectors are numpy arrays. kOS's VCRS is left-handed (KSP's frame); the
 tests run with both handednesses where it matters.
@@ -206,6 +207,28 @@ def ejection_burn_angle(r_now, v_now, v_inf_vec, sma, mu, vcrs=VCRS):
     if phi < 0:
         phi += 360
     return phi
+
+
+# === execute_burn.ks: burn_time_for ===
+# The ship's state is passed in: mass (t), the current stage's number and stock
+# delta-v, and stage_data[n] = (stock delta-v, stock duration) for stage n.
+
+def burn_time_for(dv, thrust, isp, mass, stage_number, stage_dv, stage_data):
+    ve = isp * 9.80665
+    if stage_dv <= 0:
+        stage_dv = dv
+    part = min(dv, stage_dv)
+    t = mass * ve / thrust * (1 - math.e ** (-part / ve))
+    left = dv - part
+    n = stage_number - 1
+    while not (left <= 0.01 or n < 0):
+        sd_dv, sd_duration = stage_data.get(n, (0, 0))
+        if sd_dv > 0:
+            use = min(left, sd_dv)
+            t += sd_duration * use / sd_dv
+            left -= use
+        n -= 1
+    return t, n + 1, max(0, left)
 
 
 # === Reference propagator ===
